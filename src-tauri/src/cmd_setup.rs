@@ -189,7 +189,7 @@ pub fn finish_setup(app: AppHandle) -> AppResult<Settings> {
         return Err(AppError::new("setup", "ต้องตั้ง Gateway URL, Virtual key และโมเดลให้ครบก่อน"));
     }
     let out = st.update_settings(|s| s.setup_done = true)?;
-    // M2: crate::bots::ensure_main_bot(&app)?;
+    crate::bots::ensure_main_bot(&app)?;
     Ok(out)
 }
 

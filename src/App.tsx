@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 import { api, Settings } from "./lib/api";
+import { AppProvider, useApp } from "./lib/store";
 import Setup from "./pages/Setup";
+import { Sidebar } from "./components/Sidebar";
+import { ChatView } from "./components/ChatView";
+import { NewBotDialog } from "./components/NewBotDialog";
+import BotDetails from "./pages/BotDetails";
+import Approvals from "./pages/Approvals";
 
 export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -10,16 +16,35 @@ export default function App() {
   if (!settings) return null;
   if (!settings.setupDone) return <Setup onDone={setSettings} />;
   return (
+    <AppProvider initial={settings}>
+      <Shell />
+    </AppProvider>
+  );
+}
+
+function Shell() {
+  const { route, newBotOpen } = useApp();
+  let page;
+  switch (route.page) {
+    case "chat":
+      page = <ChatView chatId={route.chatId} />;
+      break;
+    case "bot":
+      page = <BotDetails botId={route.botId} />;
+      break;
+    case "approvals":
+      page = <Approvals />;
+      break;
+    default:
+      page = <div className="empty" style={{ flex: 1 }} />;
+  }
+  return (
     <div className="shell">
-      <nav className="sidebar" aria-label="บอทและแชท">
-        <div className="row" style={{ padding: "4px 6px" }}>
-          <div className="logo">B</div>
-          <span style={{ fontWeight: 600, fontSize: 15 }}>BotAsk</span>
-        </div>
-      </nav>
-      <main className="main">
-        <div className="empty">ยังไม่มีแชท</div>
-      </main>
+      <Sidebar routineCount={0} />
+      <div className="main" style={{ flexDirection: "row" }}>
+        {page}
+      </div>
+      {newBotOpen && <NewBotDialog />}
     </div>
   );
 }

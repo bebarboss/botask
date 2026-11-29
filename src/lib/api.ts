@@ -59,3 +59,157 @@ export const api = {
   finishSetup: () => invoke<Settings>("finish_setup"),
   keyBudget: () => invoke<KeyInfo | null>("key_budget"),
 };
+
+// ---------------------------------------------------------------- bots & chats (M2)
+
+export type Mode = "auto" | "ask" | "deny";
+export type BotColor = "orange" | "green" | "purple" | "blue";
+
+export type Bot = {
+  id: string;
+  name: string;
+  color: BotColor;
+  description: string;
+  role: string;
+  template: string;
+  isMain: boolean;
+  tools: string[];
+  perms: Record<string, Mode>;
+  domains: string[];
+  model: string;
+  createdAt: number;
+};
+
+export type Template = { id: string; label: string; name: string; color: BotColor; description: string; tools: string[]; role: string };
+
+export type TodoItem = { text: string; status: "pending" | "in_progress" | "done" };
+
+export type Chat = {
+  id: string;
+  kind: "bot" | "group" | "routine";
+  title: string;
+  botId?: string | null;
+  members: string[];
+  workspace?: string | null;
+  autoReview: boolean;
+  todo: TodoItem[];
+  createdAt: number;
+  updatedAt: number;
+  running: boolean;
+};
+
+export type Message = {
+  id: number;
+  taskId?: string | null;
+  botId?: string | null;
+  role: "user" | "assistant" | "tool" | "notice" | "image" | "handoff";
+  content: string;
+  toolCalls?: { id: string; function: { name: string; arguments: string } }[] | null;
+  toolCallId?: string | null;
+  name?: string | null;
+  meta?: any;
+  hidden: boolean;
+  createdAt: number;
+};
+
+export type Task = {
+  id: string;
+  chatId: string;
+  botId: string;
+  status: string;
+  startedAt: number;
+  finishedAt?: number | null;
+  promptTokens: number;
+  completionTokens: number;
+  steps: number;
+  error?: string | null;
+  routineId?: string | null;
+};
+
+export type DiffLine = { t: "ctx" | "add" | "del" | "hunk"; old?: number | null; new?: number | null; text: string };
+export type Preview =
+  | { kind: "none" }
+  | { kind: "diff"; path: string; lines: DiffLine[]; added: number; removed: number }
+  | { kind: "text"; field: string; label: string; value: string }
+  | { kind: "command"; command: string };
+
+export type Approval = {
+  id: string;
+  taskId: string;
+  chatId: string;
+  botId: string;
+  tool: string;
+  risk: "read" | "write" | "external";
+  title: string;
+  context: string;
+  preview: Preview;
+  index: number;
+  total: number;
+  status: string;
+  createdAt: number;
+  args: any;
+};
+
+export type Decision =
+  | { kind: "once"; edited?: string | null }
+  | { kind: "task"; edited?: string | null }
+  | { kind: "workspace" }
+  | { kind: "deny"; reason?: string | null };
+
+export type ChatDetail = { chat: Chat; messages: Message[]; tasks: Task[]; approvals: Approval[]; agentsMd: boolean };
+
+export type GatewayStatus =
+  | { state: "ok" }
+  | { state: "rate_limited"; attempt: number; wait_secs: number }
+  | { state: "paused"; reason: string }
+  | { state: "resumed" };
+
+export type AgentEvent = { chatId: string; taskId: string; botId: string } & (
+  | { type: "started" }
+  | { type: "text_delta"; text: string }
+  | { type: "text_reset" }
+  | { type: "message" }
+  | { type: "step_started"; callId: string; tool: string; title: string }
+  | { type: "step_finished"; callId: string; tool: string; ok: boolean; summary: string; ms: number }
+  | { type: "todo"; items: TodoItem[] }
+  | { type: "file_changed"; path: string; status: string }
+  | { type: "usage"; promptTokens: number; completionTokens: number; contextUsed: number; contextWindow: number }
+  | { type: "gateway"; status: GatewayStatus }
+  | { type: "done"; status: string; error?: string | null }
+  | { type: "chat_idle" }
+);
+
+export type LogRow = { id: number; ts: number; taskId?: string; chatId?: string; botId?: string; tool: string; args: string; result: string; ok: boolean; ms: number };
+
+export const botApi = {
+  templates: () => invoke<Template[]>("bot_templates"),
+  list: () => invoke<Bot[]>("list_bots"),
+  get: (id: string) => invoke<Bot>("get_bot", { id }),
+  save: (bot: Bot) => invoke<Bot>("save_bot", { bot }),
+  setMain: (id: string) => invoke<void>("set_main_bot", { id }),
+  remove: (id: string) => invoke<void>("delete_bot", { id }),
+  exportTo: (id: string, path: string) => invoke<void>("export_bot", { id, path }),
+  importFrom: (path: string) => invoke<Bot>("import_bot", { path }),
+};
+
+export const chatApi = {
+  list: () => invoke<Chat[]>("list_chats"),
+  openBot: (botId: string) => invoke<Chat>("open_bot_chat", { botId }),
+  newChat: (botId: string) => invoke<Chat>("new_chat", { botId }),
+  newGroup: (title: string, members: string[]) => invoke<Chat>("new_group_chat", { title, members }),
+  updateGroup: (chatId: string, title: string, members: string[]) => invoke<Chat>("update_group", { chatId, title, members }),
+  remove: (chatId: string) => invoke<void>("delete_chat", { chatId }),
+  setAutoReview: (chatId: string, on: boolean) => invoke<void>("set_auto_review", { chatId, on }),
+  setWorkspace: (chatId: string, path: string | null) => invoke<Chat>("set_workspace", { chatId, path }),
+  detail: (chatId: string) => invoke<ChatDetail>("chat_detail", { chatId }),
+  send: (chatId: string, text: string, attachments: string[]) => invoke<void>("send_message", { chatId, text, attachments }),
+  stop: (chatId: string) => invoke<void>("stop_chat", { chatId }),
+  stopAll: () => invoke<void>("stop_all_bots"),
+  running: () => invoke<{ chatId: string; taskId: string; botId: string }[]>("running_tasks"),
+  decide: (id: string, decision: Decision) => invoke<void>("decide_approval", { id, decision }),
+  approvals: (pendingOnly: boolean) => invoke<Approval[]>("list_approvals", { pendingOnly }),
+  logs: (taskId?: string, limit?: number) => invoke<LogRow[]>("list_logs", { taskId: taskId ?? null, limit: limit ?? null }),
+};
+
+export type ToolInfo = { name: string; group: string; risk: "read" | "write" | "external"; description: string };
+export const toolApi = { list: () => invoke<ToolInfo[]>("list_tools") };

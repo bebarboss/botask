@@ -4,10 +4,17 @@
 //! Chrome is the one exception, and only for sites the user allows). The webview's CSP forbids
 //! any outbound connection. The agent loop runs in Rust so Routines keep working from the tray.
 
+mod agent;
+mod approval;
+mod bots;
+mod chats;
 mod cmd_setup;
 mod db;
+mod logs;
+mod notify;
 mod settings;
 mod state;
+mod tools;
 
 use state::AppState;
 use tauri::Manager;
@@ -49,6 +56,31 @@ pub fn run() {
             cmd_setup::test_gateway,
             cmd_setup::finish_setup,
             cmd_setup::key_budget,
+            bots::bot_templates,
+            bots::list_bots,
+            bots::get_bot,
+            bots::save_bot,
+            bots::set_main_bot,
+            bots::delete_bot,
+            bots::export_bot,
+            bots::import_bot,
+            chats::list_chats,
+            chats::open_bot_chat,
+            chats::new_chat,
+            chats::new_group_chat,
+            chats::update_group,
+            chats::delete_chat,
+            chats::set_auto_review,
+            chats::set_workspace,
+            chats::chat_detail,
+            agent::send_message,
+            agent::stop_chat,
+            agent::stop_all_bots,
+            agent::running_tasks,
+            approval::decide_approval,
+            approval::list_approvals,
+            logs::list_logs,
+            tools::list_tools,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BotAsk");

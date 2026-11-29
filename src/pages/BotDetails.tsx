@@ -1,0 +1,297 @@
+import { ReactNode, useEffect, useState } from "react";
+import { save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { Star, Trash2, X } from "lucide-react";
+import { Bot, botApi, errMsg, Mode, ToolInfo, toolApi } from "../lib/api";
+import { useApp } from "../lib/store";
+import { Avatar } from "../components/Avatar";
+import { COLORS } from "../components/NewBotDialog";
+
+type Preset = "default" | "ask" | "auto" | "off";
+
+const GROUP_ROWS: { id: string; label: string; hint: string; presets: [Preset, string][] }[] = [
+  { id: "browser", label: "เบราว์เซอร์", hint: "Chrome โปรไฟล์บอท · แยกจากของคุณ", presets: [["default", "อ่านเอง · ถามก่อนส่ง/โพสต์"], ["ask", "ถามทุกครั้ง"], ["auto", "ทำได้เลย (ยกเว้นส่ง/โพสต์)"], ["off", "ปิด"]] },
+  { id: "files", label: "ไฟล์", hint: "เฉพาะโฟลเดอร์ที่อนุญาตในตั้งค่า", presets: [["default", "อ่านเอง · ถามก่อนเขียน"], ["ask", "ถามทุกครั้ง"], ["auto", "เขียนได้เลย"], ["off", "ปิด"]] },
+  { id: "docs", label: "สร้างเอกสาร", hint: "docx, xlsx, csv, pdf และเปิดด้วยแอปในเครื่อง", presets: [["default", "ถามก่อนสร้าง"], ["auto", "สร้างได้เลย"], ["off", "ปิด"]] },
+  { id: "code", label: "เครื่องมือโค้ด", hint: "ค้นไฟล์ (glob, grep) · เคารพ .gitignore", presets: [["default", "อ่านเอง"], ["ask", "ถามทุกครั้ง"], ["off", "ปิด"]] },
+  { id: "terminal", label: "Terminal (PowerShell)", hint: "รันคำสั่งบนเครื่องนี้ · มี deny list", presets: [["default", "ถามทุกครั้ง"], ["auto", "ทำได้เลย"], ["off", "ปิด"]] },
+  { id: "desktop", label: "แอปบนเดสก์ท็อป", hint: "ผ่าน UI Automation · OCR สำรอง", presets: [["off", "ปิด"], ["default", "ถามทุกครั้ง"]] },
+];
+
+function currentPreset(bot: Bot, group: string, tools: ToolInfo[]): Preset {
+  if (!bot.tools.includes(group)) return "off";
+  const ts = tools.filter((t) => t.group === group);
+  const modes = ts.map((t) => bot.perms[t.name]).filter(Boolean);
+  if (!modes.length) return "default";
+  if (ts.every((t) => bot.perms[t.name] === "ask")) return "ask";
+  if (ts.filter((t) => t.risk !== "external").every((t) => bot.perms[t.name] === "auto")) return "auto";
+  return "default";
+}
+
+function applyPreset(bot: Bot, group: string, preset: Preset, tools: ToolInfo[]): Bot {
+  const perms = { ...bot.perms };
+  const ts = tools.filter((t) => t.group === group);
+  ts.forEach((t) => delete perms[t.name]);
+  let groups = bot.tools.filter((g) => g !== group);
+  if (preset !== "off") groups = [...groups, group];
+  if (preset === "ask") ts.forEach((t) => (perms[t.name] = "ask"));
+  if (preset === "auto") ts.filter((t) => t.risk !== "external").forEach((t) => (perms[t.name] = "auto"));
+  return { ...bot, perms, tools: groups };
+}
+
+export default function BotDetails({ botId, routines }: { botId: string; routines?: ReactNode }) {
+  const { refresh, toast, openBot, settings } = useApp();
+  const [bot, setBot] = useState<Bot | null>(null);
+  const [tools, setTools] = useState<ToolInfo[]>([]);
+  const [role, setRole] = useState("");
+  const [domain, setDomain] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [confirmDel, setConfirmDel] = useState(false);
+
+  useEffect(() => {
+    botApi.get(botId).then((b) => {
+      setBot(b);
+      setRole(b.role);
+    });
+    toolApi.list().then(setTools);
+  }, [botId]);
+
+  async function persist(next: Bot) {
+    try {
+      const saved = await botApi.save(next);
+      setBot(saved);
+      refresh();
+    } catch (e) {
+      toast(errMsg(e));
+    }
+  }
+
+  if (!bot) return null;
+
+  async function share() {
+    if (!bot) return;
+    const path = await saveDialog({ defaultPath: `${bot.name}.botask.json`, filters: [{ name: "BotAsk bot", extensions: ["json"] }] });
+    if (!path) return;
+    try {
+      await botApi.exportTo(bot.id, path);
+      toast("บันทึกไฟล์บอทแล้ว — ส่งไฟล์นี้ให้ทีม แล้วให้เขา \"นำเข้าไฟล์บอท\" ในหน้าสร้างบอท");
+    } catch (e) {
+      toast(errMsg(e));
+    }
+  }
+
+  return (
+    <div className="page">
+      <div className="page-inner" style={{ maxWidth: 760 }}>
+        <button className="back-link" onClick={() => openBot(bot.id)}>
+          ← กลับไปที่แชท
+        </button>
+
+        <div className="row wrap" style={{ gap: 16 }}>
+          <Avatar bot={bot} size={56} />
+          {editing ? (
+            <div className="col grow" style={{ gap: 8 }}>
+              <label className="sr-only" htmlFor="bd-name">
+                ชื่อบอท
+              </label>
+              <input id="bd-name" className="input" value={bot.name} onChange={(e) => setBot({ ...bot, name: e.target.value })} />
+              <label className="sr-only" htmlFor="bd-desc">
+                คำอธิบาย
+              </label>
+              <input id="bd-desc" className="input" placeholder="คำอธิบายสั้นๆ" value={bot.description} onChange={(e) => setBot({ ...bot, description: e.target.value })} />
+              <div className="row" style={{ gap: 8 }}>
+                {COLORS.map((c) => (
+                  <button key={c.id} className="color-dot" aria-label={c.label} aria-pressed={bot.color === c.id} style={{ background: c.bg }} onClick={() => setBot({ ...bot, color: c.id })} />
+                ))}
+                <button
+                  className="btn sm primary spacer"
+                  onClick={() => {
+                    setEditing(false);
+                    persist(bot);
+                  }}
+                >
+                  บันทึก
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="col grow">
+              <h1 className="row" style={{ gap: 8 }}>
+                {bot.name}
+                {bot.isMain && <Star size={16} fill="#F5B83D" color="#F5B83D" role="img" aria-label="บอทหลัก" />}
+              </h1>
+              <span className="dim" style={{ fontSize: 13 }}>
+                {bot.description || "ยังไม่มีคำอธิบาย"}{" "}
+                <button className="link-btn" onClick={() => setEditing(true)}>
+                  แก้ไข
+                </button>
+              </span>
+            </div>
+          )}
+          <button className="btn" onClick={share}>
+            แชร์ให้ทีม
+          </button>
+        </div>
+
+        <section className="section" style={{ gap: 8 }}>
+          <label htmlFor="role" style={{ fontSize: 15, fontWeight: 600 }}>
+            บทบาทและคำสั่ง
+          </label>
+          <textarea id="role" className="textarea" rows={6} value={role} placeholder="อธิบายหน้าที่ของบอท โทนการตอบลูกค้า และสิ่งที่ห้ามทำ" onChange={(e) => setRole(e.target.value)} />
+          {role !== bot.role && (
+            <button className="btn sm primary" style={{ alignSelf: "flex-end" }} onClick={() => persist({ ...bot, role })}>
+              บันทึกคำสั่ง
+            </button>
+          )}
+          <div className="row wrap" style={{ gap: 12, paddingTop: 6 }}>
+            <label htmlFor="bd-model" className="small dim">
+              โมเดล
+            </label>
+            <select id="bd-model" className="select" style={{ width: "auto", minHeight: 38 }} value={bot.model} onChange={(e) => persist({ ...bot, model: e.target.value })}>
+              <option value="">ค่าเริ่มต้น ({settings.defaultModel})</option>
+              {settings.models
+                .filter((m) => m.id !== settings.defaultModel)
+                .map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name || m.id}
+                  </option>
+                ))}
+            </select>
+          </div>
+        </section>
+
+        <section className="section" style={{ gap: 4 }}>
+          <h2 style={{ marginBottom: 8 }}>สิทธิ์การใช้เครื่องมือ</h2>
+          {GROUP_ROWS.map((g) => (
+            <div key={g.id} className="divider-row">
+              <div className="col" style={{ flex: "1 1 260px" }}>
+                <span>{g.label}</span>
+                <span className="small dim">{g.hint}</span>
+              </div>
+              <label htmlFor={`p-${g.id}`} className="sr-only">
+                สิทธิ์{g.label}
+              </label>
+              <select
+                id={`p-${g.id}`}
+                className="select"
+                style={{ width: "auto", minHeight: 38 }}
+                value={currentPreset(bot, g.id, tools)}
+                onChange={(e) => persist(applyPreset(bot, g.id, e.target.value as Preset, tools))}
+              >
+                {g.presets.map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ))}
+          <div className="divider-row" style={{ alignItems: "flex-start" }}>
+            <div className="col" style={{ flex: "1 1 260px", gap: 8 }}>
+              <span>โดเมนที่อนุญาต</span>
+              <span className="small dim">เว็บนอกรายการนี้ (และนอกหน้า Connect) ต้องขออนุมัติก่อนเปิด</span>
+              <div className="row wrap" style={{ gap: 6 }}>
+                {bot.domains.map((d) => (
+                  <span key={d} className="attach-chip">
+                    {d}
+                    <button className="icon-btn" style={{ width: 22, height: 22 }} aria-label={`ลบโดเมน ${d}`} onClick={() => persist({ ...bot, domains: bot.domains.filter((x) => x !== d) })}>
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <form
+                className="row"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const d = domain.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+                  if (!d) return;
+                  persist({ ...bot, domains: Array.from(new Set([...bot.domains, d])) });
+                  setDomain("");
+                }}
+              >
+                <label htmlFor="bd-domain" className="sr-only">
+                  เพิ่มโดเมน
+                </label>
+                <input id="bd-domain" className="input mono" style={{ maxWidth: 280, minHeight: 38 }} placeholder="example.com" value={domain} onChange={(e) => setDomain(e.target.value)} />
+                <button className="btn sm" type="submit">
+                  + เพิ่ม
+                </button>
+              </form>
+            </div>
+          </div>
+          <details style={{ paddingTop: 8 }}>
+            <summary className="small dim" style={{ cursor: "pointer", minHeight: 32 }}>
+              ตั้งรายเครื่องมือ (ขั้นสูง)
+            </summary>
+            <div className="col" style={{ gap: 2, paddingTop: 8 }}>
+              {tools
+                .filter((t) => t.group !== "core" && bot.tools.includes(t.group))
+                .map((t) => {
+                  const def: Mode = t.group === "desktop" ? "ask" : t.risk === "read" ? "auto" : "ask";
+                  const v = bot.perms[t.name] ?? def;
+                  return (
+                    <div key={t.name} className="row" style={{ gap: 10, padding: "4px 0" }}>
+                      <span className="mono grow">{t.name}</span>
+                      <span className="small dim">{t.risk === "read" ? "อ่าน" : t.risk === "write" ? "เขียน" : "ส่งออก (ถามเสมอ)"}</span>
+                      <label className="sr-only" htmlFor={`t-${t.name}`}>
+                        สิทธิ์ {t.name}
+                      </label>
+                      <select
+                        id={`t-${t.name}`}
+                        className="select"
+                        style={{ width: 120, minHeight: 36 }}
+                        value={v}
+                        onChange={(e) => persist({ ...bot, perms: { ...bot.perms, [t.name]: e.target.value as Mode } })}
+                      >
+                        <option value="auto">auto</option>
+                        <option value="ask">ask</option>
+                        <option value="deny">deny</option>
+                      </select>
+                    </div>
+                  );
+                })}
+            </div>
+          </details>
+        </section>
+
+        {routines}
+
+        <div className="row wrap" style={{ gap: 10 }}>
+          {!bot.isMain && (
+            <button
+              className="btn sm"
+              onClick={async () => {
+                await botApi.setMain(bot.id);
+                setBot({ ...bot, isMain: true });
+                refresh();
+              }}
+            >
+              <Star size={14} aria-hidden="true" /> ตั้งเป็นบอทหลัก
+            </button>
+          )}
+          {!bot.isMain && (
+            <button
+              className="btn sm danger"
+              onClick={async () => {
+                if (!confirmDel) {
+                  setConfirmDel(true);
+                  return;
+                }
+                try {
+                  await botApi.remove(bot.id);
+                  await refresh();
+                  const main = (await botApi.list()).find((b) => b.isMain);
+                  if (main) openBot(main.id);
+                } catch (e) {
+                  toast(errMsg(e));
+                }
+              }}
+            >
+              <Trash2 size={14} aria-hidden="true" /> {confirmDel ? "กดอีกครั้งเพื่อยืนยันการลบ (แชทของบอทนี้ยังอยู่)" : "ลบบอทนี้"}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

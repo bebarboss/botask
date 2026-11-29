@@ -23,6 +23,8 @@ pub struct AppState {
     pub data_dir: PathBuf,
     /// chat id → the task running in it
     pub running: Mutex<HashMap<String, Running>>,
+    /// approval id → where to send the decision
+    pub approvals: Mutex<HashMap<String, tokio::sync::oneshot::Sender<crate::approval::Decision>>>,
     /// task id → tools allowed "for this task"
     pub task_allow: Mutex<HashMap<String, HashSet<String>>>,
     pub gateway_status: Mutex<GatewayStatus>,
@@ -38,6 +40,7 @@ impl AppState {
             settings: RwLock::new(settings),
             data_dir,
             running: Mutex::new(HashMap::new()),
+            approvals: Mutex::new(HashMap::new()),
             task_allow: Mutex::new(HashMap::new()),
             gateway_status: Mutex::new(GatewayStatus::Ok),
             window_visible: AtomicBool::new(true),
