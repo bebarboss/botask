@@ -1,7 +1,8 @@
 import { Fragment, ReactNode } from "react";
 import { Bot } from "../lib/api";
 
-/** Tiny, safe text renderer: ``` blocks, `code`, **bold**, # headings, @mentions in bot colours.
+/** Tiny, safe text renderer: ``` blocks, `code`, **bold**, # headings, - lists, | tables |,
+ *  backslash escapes, @mentions in bot colours.
  *  No HTML is ever injected. */
 export function RichText({ text, bots = [] }: { text: string; bots?: Bot[] }) {
   const parts = text.split(/```/);
@@ -20,17 +21,74 @@ export function RichText({ text, bots = [] }: { text: string; bots?: Bot[] }) {
   );
 }
 
+/** Markdown backslash escapes (`\<` → `<`, `\|` → `|` …) shown as the plain character. */
+function unescape(s: string): string {
+  return s.replace(/\\([\\`*_{}[\]()#+\-.!<>|~])/g, "$1");
+}
+
+const isRow = (l: string) => /^\s*\|.*\|\s*$/.test(l);
+const isSep = (l: string) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
+
+/** Split a table row on unescaped pipes. */
+function cells(l: string): string[] {
+  const t = l.trim().replace(/^\|/, "").replace(/\|$/, "");
+  return t.split(/(?<!\\)\|/).map((c) => unescape(c.trim()));
+}
+
 function renderLines(s: string, bots: Bot[]): ReactNode[] {
-  return s.split("\n").map((line, i, arr) => {
-    const h = line.match(/^#{1,4}\s+(.*)$/);
-    const content = h ? <strong>{inline(h[1], bots)}</strong> : inline(line, bots);
-    return (
+  const lines = s.split("\n");
+  const out: ReactNode[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    // markdown table: header row + separator row + body rows
+    if (isRow(line) && i + 1 < lines.length && isSep(lines[i + 1])) {
+      const head = cells(line);
+      const body: string[][] = [];
+      i += 2;
+      while (i < lines.length && isRow(lines[i])) body.push(cells(lines[i++]));
+      out.push(
+        <div key={`t${i}`} className="md-table-wrap">
+          <table className="md-table">
+            <thead>
+              <tr>
+                {head.map((c, k) => (
+                  <th key={k}>{inline(c, bots)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {body.map((r, ri) => (
+                <tr key={ri}>
+                  {r.map((c, k) => (
+                    <td key={k}>{inline(c, bots)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+      out.push(<hr key={`h${i}`} className="md-hr" />);
+      i++;
+      continue;
+    }
+    const text = unescape(line);
+    const h = text.match(/^#{1,4}\s+(.*)$/);
+    const bullet = text.match(/^(\s*)[-*+]\s+(.*)$/);
+    const content = h ? <strong>{inline(h[1], bots)}</strong> : bullet ? <>{bullet[1]}• {inline(bullet[2], bots)}</> : inline(text, bots);
+    out.push(
       <Fragment key={i}>
         {content}
-        {i < arr.length - 1 && "\n"}
-      </Fragment>
+        {i < lines.length - 1 && "\n"}
+      </Fragment>,
     );
-  });
+    i++;
+  }
+  return out;
 }
 
 function inline(s: string, bots: Bot[]): ReactNode[] {

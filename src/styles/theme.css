@@ -263,3 +263,12 @@ code { font-family: var(--mono); font-size: 13px; background: var(--hover); padd
 
 .main > .page, .main > .shell { flex: 1; min-width: 0; }
 .main { overflow: hidden; }
+
+/* markdown tables in bot replies */
+.md-table-wrap { overflow-x: auto; margin: 6px 0 10px; border: 1px solid var(--line); border-radius: 10px; white-space: normal; }
+.md-table { border-collapse: collapse; width: 100%; font-size: 13px; line-height: 1.5; }
+.md-table th, .md-table td { padding: 7px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line-soft); }
+.md-table th { background: var(--panel); color: var(--text-2); font-weight: 500; white-space: nowrap; }
+.md-table tr:last-child td { border-bottom: none; }
+.md-table td + td, .md-table th + th { border-left: 1px solid var(--line-soft); }
+.md-hr { border: none; border-top: 1px solid var(--line); margin: 8px 0; }
