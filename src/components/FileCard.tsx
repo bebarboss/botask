@@ -1,6 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
 import { FileSpreadsheet, FileText, File as FileIcon } from "lucide-react";
-import { errMsg } from "../lib/api";
+import { errMsg, invoke } from "../lib/api";
 import { useApp } from "../lib/store";
 
 export type FileMeta = { path: string; name: string; app?: string | null };

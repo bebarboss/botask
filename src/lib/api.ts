@@ -1,6 +1,14 @@
 // Thin typed wrappers around Tauri commands. The frontend never talks to the network itself
 // (CSP forbids it) — everything goes through Rust.
-import { invoke } from "@tauri-apps/api/core";
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { mockInvoke } from "./mock";
+
+/** `VITE_MOCK=1` → answer every command from sample data (UI preview without a gateway). */
+export const IS_MOCK = import.meta.env.VITE_MOCK === "1";
+
+export function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  return IS_MOCK ? (mockInvoke(cmd, args ?? {}) as Promise<T>) : tauriInvoke<T>(cmd, args);
+}
 
 export type AppError = { code: string; message: string; status?: number };
 
