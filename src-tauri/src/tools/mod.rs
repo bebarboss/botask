@@ -8,6 +8,7 @@ pub mod desktop;
 pub mod docs;
 pub mod family;
 pub mod fs;
+pub mod handoff;
 pub mod sandbox;
 pub mod shell;
 pub mod todo;
@@ -197,6 +198,7 @@ pub fn registry() -> Vec<ToolRef> {
     #[allow(unused_mut)]
     let mut v: Vec<ToolRef> = vec![
         Arc::new(todo::Todo),
+        Arc::new(handoff::Handoff),
         Arc::new(fs::Read),
         Arc::new(fs::List),
         Arc::new(fs::Write),

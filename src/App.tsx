@@ -11,6 +11,7 @@ import { CodingPane } from "./components/CodingPane";
 import Connect from "./pages/Connect";
 import { ComputerPane } from "./components/ComputerPane";
 import { WebSites } from "./components/WebSites";
+import { BotRoutines, RoutinesPage, SaveAsRoutine, useRoutines } from "./components/Routines";
 
 export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -28,16 +29,29 @@ export default function App() {
 
 function Shell() {
   const { route, newBotOpen } = useApp();
+  const { list: routines } = useRoutines();
   let page;
   switch (route.page) {
     case "chat":
-      page = <ChatView chatId={route.chatId} right={(d, live, reload) => (d.chat.workspace ? <CodingPane detail={d} live={live} onChange={reload} /> : <ComputerPane detail={d} live={live} />)} />;
+      page = (
+        <ChatView
+          chatId={route.chatId}
+          right={(d, live, reload) => (d.chat.workspace ? <CodingPane detail={d} live={live} onChange={reload} /> : <ComputerPane detail={d} live={live} />)}
+          footerExtra={(d) => {
+            const last = d.tasks[d.tasks.length - 1];
+            return d.chat.kind !== "routine" && last?.status === "done" && last.steps > 0 ? <SaveAsRoutine chatId={d.chat.id} /> : null;
+          }}
+        />
+      );
       break;
     case "bot":
-      page = <BotDetails botId={route.botId} />;
+      page = <BotDetails botId={route.botId} routines={<BotRoutines botId={route.botId} />} />;
       break;
     case "approvals":
       page = <Approvals />;
+      break;
+    case "routines":
+      page = <RoutinesPage />;
       break;
     case "connect":
       page = <Connect webSection={<WebSites />} />;
@@ -47,7 +61,7 @@ function Shell() {
   }
   return (
     <div className="shell">
-      <Sidebar routineCount={0} />
+      <Sidebar routineCount={routines.length} />
       <div className="main" style={{ flexDirection: "row" }}>
         {page}
       </div>

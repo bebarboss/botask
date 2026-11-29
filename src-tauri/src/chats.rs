@@ -167,9 +167,6 @@ pub fn task_from_row(r: &Row) -> rusqlite::Result<Task> {
 
 pub const TCOLS: &str = "id,chat_id,bot_id,status,started_at,finished_at,prompt_tokens,completion_tokens,steps,error,routine_id";
 
-pub fn get_task(conn: &Connection, id: &str) -> Option<Task> {
-    conn.query_row(&format!("SELECT {TCOLS} FROM tasks WHERE id=?1"), [id], task_from_row).optional().ok().flatten()
-}
 
 // ---------------------------------------------------------------- commands
 

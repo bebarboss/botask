@@ -17,6 +17,7 @@ mod desktop;
 mod logs;
 mod notify;
 mod pdf;
+mod routines;
 mod settings;
 mod snapshots;
 mod state;
@@ -49,6 +50,7 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 let _ = apps::scan_apps(h).await;
             });
+            routines::spawn_scheduler(app.handle().clone());
             if let Some(w) = app.get_webview_window("main") {
                 w.show()?;
             }
@@ -107,6 +109,13 @@ pub fn run() {
             cmd_browser::open_site_login,
             cmd_browser::logout_site,
             cmd_browser::set_web_allowlist_only,
+            routines::list_routines,
+            routines::save_routine,
+            routines::delete_routine,
+            routines::set_routine_enabled,
+            routines::test_routine,
+            routines::routine_runs,
+            routines::draft_routine_from_chat,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BotAsk");

@@ -242,3 +242,35 @@ export const browserApi = {
   logout: (name: string) => invoke<number>("logout_site", { name }),
   setAllowlistOnly: (on: boolean) => invoke<Settings>("set_web_allowlist_only", { on }),
 };
+
+export type Schedule =
+  | { kind: "daily"; time: string }
+  | { kind: "weekly"; days: number[]; time: string }
+  | { kind: "interval"; hours: number; from: string; to: string; days: number[] };
+
+export type Routine = {
+  id: string;
+  botId: string;
+  name: string;
+  prompt: string;
+  schedule: Schedule;
+  enabled: boolean;
+  lastRunAt?: number | null;
+  createdAt: number;
+  nextRunAt?: number | null;
+  scheduleText: string;
+  lastStatus?: string | null;
+  lastSummary?: string | null;
+};
+
+export type RunRow = { id: string; chatId?: string | null; taskId?: string | null; startedAt: number; finishedAt?: number | null; status: string; summary: string };
+
+export const routineApi = {
+  list: (botId?: string) => invoke<Routine[]>("list_routines", { botId: botId ?? null }),
+  save: (routine: Routine) => invoke<Routine>("save_routine", { routine }),
+  remove: (id: string) => invoke<void>("delete_routine", { id }),
+  setEnabled: (id: string, enabled: boolean) => invoke<Routine>("set_routine_enabled", { id, enabled }),
+  test: (id: string) => invoke<string>("test_routine", { id }),
+  runs: (id: string) => invoke<RunRow[]>("routine_runs", { id }),
+  draftFromChat: (chatId: string) => invoke<{ name: string; prompt: string; botId: string }>("draft_routine_from_chat", { chatId }),
+};
