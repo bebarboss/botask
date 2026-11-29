@@ -2,6 +2,7 @@
 //! Tools are registered in one registry; each bot only sees the groups it has enabled
 //! (and never a tool whose permission is `deny`).
 
+pub mod docs;
 pub mod fs;
 pub mod sandbox;
 pub mod shell;
@@ -198,6 +199,10 @@ pub fn registry() -> Vec<ToolRef> {
         Arc::new(fs::Glob),
         Arc::new(fs::Grep),
         Arc::new(shell::PowerShell),
+        Arc::new(docs::CreateCsv),
+        Arc::new(docs::CreateXlsx),
+        Arc::new(docs::CreateDocx),
+        Arc::new(docs::CreatePdf),
     ]
 }
 

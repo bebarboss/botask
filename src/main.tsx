@@ -9,7 +9,9 @@ import "@fontsource/ibm-plex-mono/500.css";
 import "./styles/theme.css";
 import App from "./App";
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
+// "#print" = the hidden window Rust uses for HTML → PDF: fonts only, no app.
+if (location.hash !== "#print")
+  ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <App />
   </React.StrictMode>,

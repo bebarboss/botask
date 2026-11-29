@@ -5,6 +5,7 @@
 //! any outbound connection. The agent loop runs in Rust so Routines keep working from the tray.
 
 mod agent;
+mod apps;
 mod approval;
 mod bots;
 mod chats;
@@ -12,6 +13,7 @@ mod cmd_setup;
 mod db;
 mod logs;
 mod notify;
+mod pdf;
 mod settings;
 mod snapshots;
 mod state;
@@ -84,6 +86,8 @@ pub fn run() {
             tools::list_tools,
             snapshots::list_snapshots,
             snapshots::undo_task,
+            apps::open_file,
+            apps::reveal_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BotAsk");
