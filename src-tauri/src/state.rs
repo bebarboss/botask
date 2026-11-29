@@ -30,6 +30,8 @@ pub struct AppState {
     pub gateway_status: Mutex<GatewayStatus>,
     /// main window shown (someone is looking) — otherwise approvals also raise a notification
     pub window_visible: AtomicBool,
+    pub browser: tokio::sync::Mutex<Option<crate::browser::Browser>>,
+    pub browser_view: Mutex<crate::browser::BrowserView>,
 }
 
 impl AppState {
@@ -44,6 +46,8 @@ impl AppState {
             task_allow: Mutex::new(HashMap::new()),
             gateway_status: Mutex::new(GatewayStatus::Ok),
             window_visible: AtomicBool::new(true),
+            browser: tokio::sync::Mutex::new(None),
+            browser_view: Mutex::new(Default::default()),
         }
     }
 

@@ -9,6 +9,8 @@ import BotDetails from "./pages/BotDetails";
 import Approvals from "./pages/Approvals";
 import { CodingPane } from "./components/CodingPane";
 import Connect from "./pages/Connect";
+import { ComputerPane } from "./components/ComputerPane";
+import { WebSites } from "./components/WebSites";
 
 export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -29,7 +31,7 @@ function Shell() {
   let page;
   switch (route.page) {
     case "chat":
-      page = <ChatView chatId={route.chatId} right={(d, live, reload) => (d.chat.workspace ? <CodingPane detail={d} live={live} onChange={reload} /> : null)} />;
+      page = <ChatView chatId={route.chatId} right={(d, live, reload) => (d.chat.workspace ? <CodingPane detail={d} live={live} onChange={reload} /> : <ComputerPane detail={d} live={live} />)} />;
       break;
     case "bot":
       page = <BotDetails botId={route.botId} />;
@@ -38,7 +40,7 @@ function Shell() {
       page = <Approvals />;
       break;
     case "connect":
-      page = <Connect />;
+      page = <Connect webSection={<WebSites />} />;
       break;
     default:
       page = <div className="empty" style={{ flex: 1 }} />;

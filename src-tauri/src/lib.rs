@@ -8,7 +8,9 @@ mod agent;
 mod apps;
 mod approval;
 mod bots;
+mod browser;
 mod chats;
+mod cmd_browser;
 mod cmd_setup;
 mod db;
 mod logs;
@@ -95,6 +97,15 @@ pub fn run() {
             apps::scan_apps,
             apps::list_apps,
             apps::set_open_with,
+            cmd_browser::browser_view,
+            cmd_browser::open_bot_chrome,
+            cmd_browser::web_sites,
+            cmd_browser::add_web_site,
+            cmd_browser::update_web_site,
+            cmd_browser::remove_web_site,
+            cmd_browser::open_site_login,
+            cmd_browser::logout_site,
+            cmd_browser::set_web_allowlist_only,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BotAsk");

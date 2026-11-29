@@ -2,6 +2,7 @@
 //! Tools are registered in one registry; each bot only sees the groups it has enabled
 //! (and never a tool whose permission is `deny`).
 
+pub mod browser;
 pub mod docs;
 pub mod family;
 pub mod fs;
@@ -210,6 +211,18 @@ pub fn registry() -> Vec<ToolRef> {
         Arc::new(family::DocaskAsk),
         Arc::new(family::IncaskOpenTickets),
         Arc::new(family::IncaskReadExport),
+        Arc::new(browser::BrowserOpen),
+        Arc::new(browser::Navigate),
+        Arc::new(browser::Snapshot),
+        Arc::new(browser::Click),
+        Arc::new(browser::TypeText),
+        Arc::new(browser::Press),
+        Arc::new(browser::Scroll),
+        Arc::new(browser::SelectOption),
+        Arc::new(browser::GetText),
+        Arc::new(browser::WaitFor),
+        Arc::new(browser::Tabs),
+        Arc::new(browser::Back),
     ]
 }
 

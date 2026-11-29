@@ -228,3 +228,17 @@ export const appsApi = {
   openFile: (path: string) => invoke<string>("open_file", { path }),
   reveal: (path: string) => invoke<void>("reveal_file", { path }),
 };
+
+export type BrowserView = { running: boolean; url: string; title: string; tree: string; highlight?: number | null; next: string; tabs: number };
+export type SiteStatus = { name: string; domains: string[]; bots: string[]; status: "ok" | "expired" | "none" };
+export const browserApi = {
+  view: () => invoke<BrowserView>("browser_view"),
+  openChrome: () => invoke<void>("open_bot_chrome"),
+  sites: () => invoke<SiteStatus[]>("web_sites"),
+  addSite: (name: string, domains: string[], bots: string[]) => invoke<void>("add_web_site", { name, domains, bots }),
+  updateSite: (name: string, domains: string[], bots: string[]) => invoke<void>("update_web_site", { name, domains, bots }),
+  removeSite: (name: string) => invoke<void>("remove_web_site", { name }),
+  openLogin: (name: string) => invoke<void>("open_site_login", { name }),
+  logout: (name: string) => invoke<number>("logout_site", { name }),
+  setAllowlistOnly: (on: boolean) => invoke<Settings>("set_web_allowlist_only", { on }),
+};

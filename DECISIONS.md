@@ -88,3 +88,27 @@
   อ่าน CSV หรือ HTML (ตัด tag/script/style ออก) ที่ผู้ใช้ export จาก IncAsk ผ่าน sandbox ปกติ
 - **open_file** ของบอท: risk `write` (ถามก่อน) และห้ามเปิดไฟล์ที่รันได้ (.exe .bat .ps1 .lnk .msi ฯลฯ)
 - **CaseAsk**: แสดงในรายการเฉยๆ ไม่มีเครื่องมือ ไม่อ่าน session/cookie
+
+## M6 Browser agent
+- **CDP ต่อตรงด้วย websocket** (`tokio-tungstenite`) แทน chromiumoxide เพื่อลด dependency และคุมได้ว่าต่อ
+  เฉพาะ `ws://127.0.0.1:*` เท่านั้น ใช้ flattened session (`Target.attachToTarget {flatten:true}`)
+- **Port สุ่ม**: `--remote-debugging-port=0 --remote-debugging-address=127.0.0.1` แล้วอ่าน port จากไฟล์
+  `DevToolsActivePort` ในโปรไฟล์บอท ถ้า Chrome ของบอทเปิดค้างอยู่จะต่อกับตัวเดิม
+- **หา Chrome**: App Paths ของ chrome.exe → Program Files / LocalAppData ถ้าไม่มี Chrome ใช้ Edge (Chromium,
+  โปรโตคอลเดียวกัน) เป็นตัวสำรอง Chrome ของบอทไม่ถูกปิดเมื่อปิด BotAsk (ผู้ใช้อาจใช้อยู่)
+- **Tree แบบย่อ**: เก็บเฉพาะ role ที่กด/กรอกได้ (button, link, textbox, combobox, checkbox, …) พร้อม
+  `[ref=backendDOMNodeId]`, heading, กลุ่มที่มีชื่อ (article, dialog, form, …) และข้อความ ≥ 2 ตัวอักษรที่ไม่ซ้ำ
+  กับชื่อของ parent สูงสุด 700 บรรทัด
+- **Delta**: URL เดิม → ส่งเฉพาะบรรทัดที่เพิ่ม/หาย (`+`/`−`) ถ้าเปลี่ยนน้อยกว่า 60% ของหน้า หลังทุก action
+  (click/type/press/scroll/select/back/wait_for) ส่ง delta กลับให้บอทอัตโนมัติ
+- **External**: ชื่อปุ่ม/ลิงก์ที่มีคำ ส่ง โพสต์ ตอบกลับ ยืนยัน ซื้อ ชำระ ลบ เผยแพร่ จ่าย แชร์ สั่งซื้อ โอนเงิน หรือ
+  send post submit buy pay delete reply publish confirm checkout purchase remove share tweet order (ภาษาอังกฤษ
+  เทียบทั้งคำ) → External; `type` ที่ `submit: true` และ `press Enter` หลังพิมพ์ก็นับเป็นการส่ง
+- **แก้ข้อความก่อนส่ง**: การ์ดอนุมัติของปุ่มส่งแสดงข้อความที่บอทพิมพ์ล่าสุดให้แก้ได้ ถ้าแก้ แอปจะพิมพ์ใหม่ลงช่องเดิม
+  ก่อนกด; มี argument `purpose` ให้บอทบอกชื่องาน (เช่น "ตอบคอมเมนต์") เพื่อใช้เป็นหัวการ์ด
+- **Allowlist**: โดเมนของบอท ∪ เว็บในหน้า Connect (ที่อนุญาตบอทนั้น) ถ้าเปิดสวิตช์ "เฉพาะเว็บในรายการ"
+  เว็บนอกรายการต้องขออนุมัติ (must_ask) ถ้าปิดสวิตช์แต่บอทมีโดเมนของตัวเอง ใช้โดเมนของบอทเป็น allowlist
+  เปิดได้เฉพาะ http/https
+- **สถานะ login**: ดูแค่ host + วันหมดอายุของ cookie (จาก CDP `Storage.getCookies` ถ้า Chrome เปิดอยู่ หรือจาก
+  สำเนาไฟล์ `Default\Network\Cookies` ถ้าปิดอยู่) ไม่อ่าน/เก็บค่า cookie; มี cookie ที่ยังไม่หมดอายุ = ใช้ได้,
+  มีแต่หมดอายุ = หมดอายุ, ไม่มี = ยังไม่ login "ออกจากระบบ" ลบ cookie ของโดเมนนั้น (ผ่าน CDP หรือ SQLite ตอนปิด)
