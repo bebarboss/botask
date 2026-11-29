@@ -1,0 +1,23 @@
+[package]
+name = "ask_core"
+version = "0.1.0"
+description = "Shared building blocks for the *Ask app family: gateway client, credentials, updater, config paths"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+keyring.workspace = true
+futures-util.workspace = true
+parking_lot.workspace = true
+once_cell.workspace = true
+regex.workspace = true
+log.workspace = true
+dirs.workspace = true
+tauri = { version = "2" }
+tauri-plugin-updater = "2"
+tokio-util = "0.7"
+rusqlite = { version = "0.32", features = ["bundled"] }

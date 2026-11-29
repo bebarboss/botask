@@ -1,0 +1,55 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "BotAsk",
+  "version": "../package.json",
+  "identifier": "th.co.botask.app",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "BotAsk",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 960,
+        "minHeight": 620,
+        "center": true,
+        "visible": false,
+        "backgroundColor": "#0E0F11"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src ipc: http://ipc.localhost; frame-src 'none'; object-src 'none'",
+      "freezePrototype": true
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["msi", "nsis"],
+    "publisher": "BotAsk",
+    "category": "Productivity",
+    "shortDescription": "agent บนเครื่องผ่าน gateway องค์กร",
+    "longDescription": "BotAsk ให้บอทใช้เครื่องมือบนเครื่อง (ไฟล์ PowerShell เอกสาร Chrome แอป Windows) โดยมีสมองคือ LiteLLM gateway ขององค์กร",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "windows": {
+      "digestAlgorithm": "sha256",
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "allowDowngrades": false,
+      "wix": { "language": ["en-US"], "upgradeCode": "5b7e2c1a-3f4d-4a8b-9c6e-1d2f3a4b5c6d" },
+      "nsis": { "installMode": "currentUser", "languages": ["Thai", "English"], "displayLanguageSelector": false }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY1REU3MTZDQ0E1OTkxMTQKUldRVWtWbktiSEhlOWZ4R1drQW5LZXdjMksyeUZ1bXRSRkRYdW9WWE5FdzQ3ZE5KME5IOHNvaEgK",
+      "endpoints": [],
+      "windows": { "installMode": "passive" }
+    }
+  }
+}
