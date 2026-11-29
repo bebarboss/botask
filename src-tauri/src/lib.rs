@@ -11,6 +11,7 @@ mod bots;
 mod browser;
 mod chats;
 mod cmd_browser;
+mod cmd_settings;
 mod cmd_setup;
 mod db;
 mod desktop;
@@ -24,17 +25,58 @@ mod state;
 mod tools;
 
 use state::AppState;
-use tauri::Manager;
+use std::sync::atomic::Ordering;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, WindowEvent};
+
+/// Passed by the autostart entry: start in the tray without showing the window.
+const AUTOSTART_ARG: &str = "--autostart";
+
+pub fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        app.state::<AppState>().window_visible.store(true, Ordering::SeqCst);
+    }
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "เปิด BotAsk", true, None::<&str>)?;
+    let stop = MenuItem::with_id(app, "stop", "หยุดบอททั้งหมด", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "ออก", true, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let menu = Menu::with_items(app, &[&open, &stop, &sep, &quit])?;
+    let mut b = TrayIconBuilder::with_id("main").tooltip("BotAsk").menu(&menu).show_menu_on_left_click(false);
+    if let Some(icon) = app.default_window_icon() {
+        b = b.icon(icon.clone());
+    }
+    b.on_menu_event(|app, e| match e.id.as_ref() {
+        "open" => show_main(app),
+        "stop" => {
+            agent::stop_all(app);
+            notify::notify(app, "BotAsk", "หยุดบอททั้งหมดแล้ว");
+        }
+        "quit" => {
+            agent::stop_all(app);
+            app.exit(0);
+        }
+        _ => {}
+    })
+    .on_tray_icon_event(|tray, e| {
+        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+            show_main(tray.app_handle());
+        }
+    })
+    .build(app)?;
+    Ok(())
+}
 
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.show();
-                let _ = w.unminimize();
-                let _ = w.set_focus();
-            }
-        }))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![AUTOSTART_ARG])))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
@@ -51,10 +93,35 @@ pub fn run() {
                 let _ = apps::scan_apps(h).await;
             });
             routines::spawn_scheduler(app.handle().clone());
-            if let Some(w) = app.get_webview_window("main") {
+            build_tray(app.handle())?;
+            let hidden = std::env::args().any(|a| a == AUTOSTART_ARG);
+            if hidden {
+                app.state::<AppState>().window_visible.store(false, Ordering::SeqCst);
+            } else if let Some(w) = app.get_webview_window("main") {
                 w.show()?;
             }
             Ok(())
+        })
+        .on_window_event(|w, e| {
+            if w.label() != "main" {
+                return;
+            }
+            let app = w.app_handle();
+            let st = app.state::<AppState>();
+            match e {
+                WindowEvent::CloseRequested { api, .. } => {
+                    if st.settings.read().close_to_tray {
+                        api.prevent_close();
+                        let _ = w.hide();
+                        st.window_visible.store(false, Ordering::SeqCst);
+                    } else {
+                        agent::stop_all(app);
+                        app.exit(0);
+                    }
+                }
+                WindowEvent::Focused(true) => st.window_visible.store(true, Ordering::SeqCst),
+                _ => {}
+            }
         })
         .invoke_handler(tauri::generate_handler![
             cmd_setup::get_settings,
@@ -116,6 +183,13 @@ pub fn run() {
             routines::test_routine,
             routines::routine_runs,
             routines::draft_routine_from_chat,
+            cmd_settings::usage_stats,
+            cmd_settings::set_token_cap,
+            cmd_settings::save_security,
+            cmd_settings::set_startup,
+            cmd_settings::app_version,
+            cmd_settings::check_update,
+            cmd_settings::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BotAsk");

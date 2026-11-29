@@ -9,6 +9,7 @@ import BotDetails from "./pages/BotDetails";
 import Approvals from "./pages/Approvals";
 import { CodingPane } from "./components/CodingPane";
 import Connect from "./pages/Connect";
+import SettingsPage from "./pages/SettingsPage";
 import { ComputerPane } from "./components/ComputerPane";
 import { WebSites } from "./components/WebSites";
 import { BotRoutines, RoutinesPage, SaveAsRoutine, useRoutines } from "./components/Routines";
@@ -52,6 +53,9 @@ function Shell() {
       break;
     case "routines":
       page = <RoutinesPage />;
+      break;
+    case "settings":
+      page = <SettingsPage section={route.section} />;
       break;
     case "connect":
       page = <Connect webSection={<WebSites />} />;

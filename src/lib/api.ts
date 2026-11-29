@@ -274,3 +274,15 @@ export const routineApi = {
   runs: (id: string) => invoke<RunRow[]>("routine_runs", { id }),
   draftFromChat: (chatId: string) => invoke<{ name: string; prompt: string; botId: string }>("draft_routine_from_chat", { chatId }),
 };
+
+export type UsageStats = { today: number; month: number; topBot?: string | null; topBotTokens: number };
+export type UpdateInfo = { available: boolean; currentVersion: string; version?: string | null; notes?: string | null };
+export const settingsApi = {
+  usage: () => invoke<UsageStats>("usage_stats"),
+  setTokenCap: (cap: number) => invoke<Settings>("set_token_cap", { cap }),
+  saveSecurity: (allowedFolders: string[], denyList: string[], logActions: boolean) => invoke<Settings>("save_security", { allowedFolders, denyList, logActions }),
+  setStartup: (autostart: boolean, closeToTray: boolean) => invoke<Settings>("set_startup", { autostart, closeToTray }),
+  version: () => invoke<string>("app_version"),
+  checkUpdate: () => invoke<UpdateInfo>("check_update"),
+  installUpdate: () => invoke<void>("install_update"),
+};

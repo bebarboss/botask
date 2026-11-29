@@ -140,3 +140,17 @@
   `{name, prompt}` แล้วเปิดหน้าแก้ก่อนบันทึก
 - **handoff**: มีเฉพาะในแชทกลุ่ม คิวงานไว้แล้วบอทปลายทางเริ่มหลังบอทปัจจุบันตอบจบ จำกัด 6 ทอดต่อข้อความผู้ใช้
   (กันบอทส่งงานวนกันไม่จบ)
+
+## M9 ตั้งค่า, tray, installer
+- **Tray**: เมนู เปิด BotAsk / หยุดบอททั้งหมด / ออก, คลิกซ้ายที่ไอคอนเปิดหน้าต่าง
+  ปิดหน้าต่าง = ซ่อนลง tray เมื่อเปิด "ปิดหน้าต่างแล้วย่อลง tray" (ค่าเริ่มต้นเปิด) ไม่งั้นหยุดบอทแล้วออก
+- **เปิดพร้อม Windows**: `tauri-plugin-autostart` (registry Run ของผู้ใช้) ส่ง `--autostart` ให้เริ่มใน tray ไม่โชว์หน้าต่าง
+  และถือว่า "ไม่มีคนดู" → การขออนุมัติแจ้งด้วย notification
+- **โฟลเดอร์ที่อนุญาต**: ไม่รับทั้งไดรฟ์ (`C:\`) หรือ `C:\Windows`, `C:\Program Files` ค่าเริ่มต้น `Documents\BotAsk`
+- **การใช้ token**: รวมจากตาราง `tasks` (วันนี้ / เดือนนี้ / บอทที่ใช้มากสุดเดือนนี้) แถบงบอ่าน `/key/info`
+  ถ้า gateway ไม่เปิดให้ (400/401/403/404/405/501) จะซ่อนแถบ เพดาน token ต่องานค่าเริ่มต้น 500,000
+- **อัปเดต**: URL ค่าเริ่มต้น `https://github.com/bebarboss/BotAsk/releases/latest/download/latest.json`
+  เปลี่ยนตอน build ได้ด้วย env `BOTASK_UPDATE_URL` (workflow ตั้งให้ตาม repo ที่ build)
+- **CI**: `ci.yml` (build หน้าจอ + clippy -D warnings ทุก push) และ `release.yml` (push tag `v*` → NSIS + MSI
+  ที่เซ็นแล้ว + latest.json) ตรวจว่า tag ตรงกับ version ใน package.json
+- **NSIS** ติดตั้งแบบ `currentUser` (ไม่ต้องใช้ admin) ภาษาไทย/อังกฤษ
