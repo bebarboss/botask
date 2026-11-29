@@ -42,6 +42,26 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
+/// The default size is for a 1440×900 design; on a smaller screen (or high scaling) shrink to
+/// the monitor's work area — or maximise when even the minimum barely fits.
+fn fit_to_screen(w: &tauri::WebviewWindow) {
+    let Ok(Some(m)) = w.current_monitor() else { return };
+    let area = m.work_area();
+    let (aw, ah) = (area.size.width as f64, area.size.height as f64);
+    let Ok(size) = w.outer_size() else { return };
+    if size.width as f64 <= aw && size.height as f64 <= ah {
+        return;
+    }
+    let scale = m.scale_factor();
+    let (lw, lh) = (aw / scale, ah / scale);
+    if lw < 1100.0 || lh < 700.0 {
+        let _ = w.maximize();
+        return;
+    }
+    let _ = w.set_size(tauri::LogicalSize::new((lw * 0.94).floor(), (lh * 0.94).floor()));
+    let _ = w.center();
+}
+
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "เปิด BotAsk", true, None::<&str>)?;
     let stop = MenuItem::with_id(app, "stop", "หยุดบอททั้งหมด", true, None::<&str>)?;
@@ -98,6 +118,7 @@ pub fn run() {
             if hidden {
                 app.state::<AppState>().window_visible.store(false, Ordering::SeqCst);
             } else if let Some(w) = app.get_webview_window("main") {
+                fit_to_screen(&w);
                 w.show()?;
             }
             Ok(())

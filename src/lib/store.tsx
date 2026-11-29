@@ -63,10 +63,25 @@ export function AppProvider({ initial, children }: { initial: Settings; children
     }
   }, [toast]);
 
+  const recount = useCallback(() => {
+    chatApi
+      .approvals(true)
+      .then((a) => setPending(a.length))
+      .catch(() => {});
+  }, []);
+
+  // re-count when moving between pages too (cheap, keeps the badge honest)
+  useEffect(() => {
+    recount();
+  }, [route, recount]);
+
   useEffect(() => {
     refresh();
     const subs = [
-      listen<number>("approvals-changed", (e) => setPending(e.payload)),
+      // always re-count from the list — an event payload can arrive out of order
+      listen("approvals-changed", () => recount()),
+      listen("approval", () => recount()),
+      listen("approval-resolved", () => recount()),
       listen("agent", (e) => {
         const t = (e.payload as { type: string }).type;
         if (t === "started" || t === "chat_idle") chatApi.list().then(setChats);
@@ -77,7 +92,7 @@ export function AppProvider({ initial, children }: { initial: Settings; children
     return () => {
       subs.forEach((p) => p.then((u) => u()));
     };
-  }, [refresh]);
+  }, [refresh, recount]);
 
   const openBot = useCallback(
     async (botId: string) => {
