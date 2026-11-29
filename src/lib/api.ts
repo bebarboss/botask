@@ -219,3 +219,12 @@ export const snapApi = {
   list: (chatId: string) => invoke<TaskSnapshot[]>("list_snapshots", { chatId }),
   undo: (taskId: string) => invoke<number>("undo_task", { taskId }),
 };
+
+export type AppEntry = { name: string; exe?: string | null; found: boolean; extra: { desc?: string; cli?: string }; scannedAt: number };
+export const appsApi = {
+  list: () => invoke<AppEntry[]>("list_apps"),
+  scan: () => invoke<AppEntry[]>("scan_apps"),
+  setOpenWith: (map: Record<string, string>) => invoke<Settings>("set_open_with", { map }),
+  openFile: (path: string) => invoke<string>("open_file", { path }),
+  reveal: (path: string) => invoke<void>("reveal_file", { path }),
+};

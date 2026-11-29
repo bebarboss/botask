@@ -8,6 +8,7 @@ import { NewBotDialog } from "./components/NewBotDialog";
 import BotDetails from "./pages/BotDetails";
 import Approvals from "./pages/Approvals";
 import { CodingPane } from "./components/CodingPane";
+import Connect from "./pages/Connect";
 
 export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -35,6 +36,9 @@ function Shell() {
       break;
     case "approvals":
       page = <Approvals />;
+      break;
+    case "connect":
+      page = <Connect />;
       break;
     default:
       page = <div className="empty" style={{ flex: 1 }} />;

@@ -76,3 +76,15 @@
   ใส่ HTML ด้วย `ExecuteScript` แล้ว `ICoreWebView2_7::PrintToPdf` ขนาด A4 ขอบ 0.7 นิ้ว label ของหน้าต่าง
   (`pdf-*`) ไม่ตรงกับ capability ใดจึงเรียกคำสั่งของแอปไม่ได้
 - **การ์ดไฟล์**: "เปิดใน <แอป>" ใช้แอปที่ตั้งไว้ใน Connect (เช่น .docx→WordCraft) ถ้าไม่พบใช้แอปเริ่มต้นของ Windows
+
+## M5 Connect + แอปตระกูลเดียวกัน
+- **สแกนแอป**: อ่าน `App Paths` (HKLM 64/32-bit, HKCU) และ `Uninstall` (DisplayName, InstallLocation, DisplayIcon)
+  แล้วสำรองด้วยตำแหน่งติดตั้งแบบ per-user ของ Tauri (`%LOCALAPPDATA%\<ชื่อ>\<ชื่อ>.exe`) สแกนตอนเปิดแอปและเมื่อกด "สแกนใหม่"
+- **docask-cli**: prompt ไม่ได้ระบุ interface จึงสมมติเป็น
+  `docask-cli services --json`, `docask-cli search --query Q [--service S] --top N --json`,
+  `docask-cli ask --question Q [--service S] --json` (ส่ง argument ทีละตัว ไม่ผ่าน shell)
+  ถ้าไม่พบ `docask-cli.exe` ข้าง `DocAsk.exe` เครื่องมือ DocAsk ทั้งหมดถูกซ่อน (`Tool::available`)
+- **IncAsk**: `incask_open_tickets` = สร้าง CSV (UTF-8 BOM) แล้วเปิด `IncAsk.exe <ไฟล์>`; `incask_read_export`
+  อ่าน CSV หรือ HTML (ตัด tag/script/style ออก) ที่ผู้ใช้ export จาก IncAsk ผ่าน sandbox ปกติ
+- **open_file** ของบอท: risk `write` (ถามก่อน) และห้ามเปิดไฟล์ที่รันได้ (.exe .bat .ps1 .lnk .msi ฯลฯ)
+- **CaseAsk**: แสดงในรายการเฉยๆ ไม่มีเครื่องมือ ไม่อ่าน session/cookie

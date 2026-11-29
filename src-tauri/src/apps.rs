@@ -75,3 +75,157 @@ pub fn reveal_file(app: AppHandle, path: String) -> AppResult<()> {
     }
     app.opener().reveal_item_in_dir(p).map_err(|e| AppError::new("open", format!("เปิดโฟลเดอร์ไม่ได้: {e}")))
 }
+
+// ---------------------------------------------------------------- registry scan
+
+/// Apps BotAsk knows: (name, words in the Uninstall DisplayName, exe file name, what it opens)
+pub const KNOWN: &[(&str, &[&str], &str, &str)] = &[
+    ("WordCraft", &["wordcraft"], "WordCraft.exe", "เปิด .docx ที่บอทสร้าง"),
+    ("GridCraft", &["gridcraft"], "GridCraft.exe", "เปิด .xlsx ที่บอทสร้าง"),
+    ("PdfCraft", &["pdfcraft"], "PdfCraft.exe", "เปิด .pdf ที่บอทสร้าง"),
+    ("DeckCraft", &["deckcraft"], "DeckCraft.exe", "เปิดสไลด์"),
+    ("WPS Office", &["wps office"], "wps.exe", "ตัวเลือกสำรองสำหรับเอกสาร"),
+    ("VS Code", &["microsoft visual studio code"], "Code.exe", "เปิดโปรเจกต์ที่บอทแก้"),
+    ("DocAsk", &["docask"], "DocAsk.exe", "ค้นเอกสารในเครื่อง"),
+    ("IncAsk", &["incask"], "IncAsk.exe", "วิเคราะห์ ticket"),
+    ("CaseAsk", &["caseask"], "CaseAsk.exe", "ยังไม่เชื่อมต่อ"),
+];
+
+#[derive(Default, Debug)]
+struct RegApp {
+    display: String,
+    exe: Option<String>,
+    location: Option<String>,
+}
+
+fn clean_exe(s: &str) -> Option<String> {
+    let s = s.trim().trim_matches('"');
+    let s = s.split(',').next().unwrap_or(s).trim().trim_matches('"');
+    if s.to_lowercase().ends_with(".exe") && Path::new(s).is_file() {
+        Some(s.to_string())
+    } else {
+        None
+    }
+}
+
+#[cfg(windows)]
+fn read_registry() -> (Vec<(String, String)>, Vec<RegApp>) {
+    use winreg::enums::*;
+    use winreg::RegKey;
+    let mut app_paths = Vec::new();
+    let mut uninstall = Vec::new();
+    let roots = [(HKEY_LOCAL_MACHINE, KEY_READ | KEY_WOW64_64KEY), (HKEY_LOCAL_MACHINE, KEY_READ | KEY_WOW64_32KEY), (HKEY_CURRENT_USER, KEY_READ)];
+    for (hive, flags) in roots {
+        let root = RegKey::predef(hive);
+        if let Ok(k) = root.open_subkey_with_flags(r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths", flags) {
+            for name in k.enum_keys().flatten() {
+                if let Ok(sub) = k.open_subkey_with_flags(&name, flags) {
+                    if let Ok(v) = sub.get_value::<String, _>("") {
+                        if let Some(exe) = clean_exe(&v) {
+                            app_paths.push((name.to_lowercase(), exe));
+                        }
+                    }
+                }
+            }
+        }
+        if let Ok(k) = root.open_subkey_with_flags(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", flags) {
+            for name in k.enum_keys().flatten() {
+                if let Ok(sub) = k.open_subkey_with_flags(&name, flags) {
+                    let display: String = sub.get_value("DisplayName").unwrap_or_default();
+                    if display.is_empty() {
+                        continue;
+                    }
+                    let icon: String = sub.get_value("DisplayIcon").unwrap_or_default();
+                    let loc: String = sub.get_value("InstallLocation").unwrap_or_default();
+                    uninstall.push(RegApp { display, exe: clean_exe(&icon), location: Some(loc.trim().trim_matches('"').to_string()).filter(|l| !l.is_empty()) });
+                }
+            }
+        }
+    }
+    (app_paths, uninstall)
+}
+
+#[cfg(not(windows))]
+fn read_registry() -> (Vec<(String, String)>, Vec<RegApp>) {
+    (vec![], vec![])
+}
+
+fn locate(name: &str, words: &[&str], exe_name: &str, app_paths: &[(String, String)], uninstall: &[RegApp]) -> Option<String> {
+    let exe_l = exe_name.to_lowercase();
+    if let Some((_, p)) = app_paths.iter().find(|(k, _)| *k == exe_l) {
+        return Some(p.clone());
+    }
+    for u in uninstall {
+        let d = u.display.to_lowercase();
+        if !words.iter().any(|w| d.contains(w)) {
+            continue;
+        }
+        if let Some(loc) = &u.location {
+            let p = Path::new(loc).join(exe_name);
+            if p.is_file() {
+                return Some(p.to_string_lossy().into_owned());
+            }
+        }
+        if let Some(e) = &u.exe {
+            return Some(e.clone());
+        }
+    }
+    // per-user NSIS installs (Tauri apps): %LOCALAPPDATA%\<Name>\<Name>.exe
+    if let Some(local) = dirs::data_local_dir() {
+        for dir in [local.join(name), local.join("Programs").join(name)] {
+            let p = dir.join(exe_name);
+            if p.is_file() {
+                return Some(p.to_string_lossy().into_owned());
+            }
+        }
+    }
+    None
+}
+
+#[tauri::command]
+pub async fn scan_apps(app: AppHandle) -> AppResult<Vec<AppEntry>> {
+    let (app_paths, uninstall) = tokio::task::spawn_blocking(read_registry).await.map_err(|e| AppError::new("scan", e.to_string()))?;
+    let now = crate::db::now();
+    {
+        let st = state(&app);
+        let conn = st.db.lock();
+        for (name, words, exe_name, desc) in KNOWN {
+            let exe = locate(name, words, exe_name, &app_paths, &uninstall);
+            let mut extra = serde_json::json!({"desc": desc});
+            if *name == "DocAsk" {
+                if let Some(e) = &exe {
+                    let cli = Path::new(e).with_file_name("docask-cli.exe");
+                    if cli.is_file() {
+                        extra["cli"] = serde_json::json!(cli.to_string_lossy());
+                    }
+                }
+            }
+            conn.execute(
+                "INSERT INTO apps(name,exe,found,extra,scanned_at) VALUES(?1,?2,?3,?4,?5)
+                 ON CONFLICT(name) DO UPDATE SET exe=excluded.exe, found=excluded.found, extra=excluded.extra, scanned_at=excluded.scanned_at",
+                rusqlite::params![name, exe, exe.is_some() as i64, extra.to_string(), now],
+            )?;
+        }
+    }
+    Ok(list(&app))
+}
+
+#[tauri::command]
+pub fn list_apps(app: AppHandle) -> Vec<AppEntry> {
+    list(&app)
+}
+
+#[tauri::command]
+pub fn set_open_with(app: AppHandle, map: std::collections::BTreeMap<String, String>) -> AppResult<crate::settings::Settings> {
+    let clean: std::collections::BTreeMap<String, String> = map
+        .into_iter()
+        .filter(|(k, v)| !v.trim().is_empty() && k.starts_with('.'))
+        .map(|(k, v)| (k.to_lowercase(), v))
+        .collect();
+    state(&app).update_settings(|s| s.open_with = clean)
+}
+
+/// docask-cli.exe beside DocAsk.exe, if present.
+pub fn docask_cli(app: &AppHandle) -> Option<String> {
+    list(app).into_iter().find(|a| a.name == "DocAsk" && a.found).and_then(|a| a.extra.get("cli").and_then(|c| c.as_str()).map(str::to_string))
+}

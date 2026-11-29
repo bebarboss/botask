@@ -42,6 +42,10 @@ pub fn run() {
             let conn = db::open(&dir.join("botask.db"))?;
             db::purge_old_logs(&conn)?;
             app.manage(AppState::new(dir, conn));
+            let h = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = apps::scan_apps(h).await;
+            });
             if let Some(w) = app.get_webview_window("main") {
                 w.show()?;
             }
@@ -88,6 +92,9 @@ pub fn run() {
             snapshots::undo_task,
             apps::open_file,
             apps::reveal_file,
+            apps::scan_apps,
+            apps::list_apps,
+            apps::set_open_with,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BotAsk");

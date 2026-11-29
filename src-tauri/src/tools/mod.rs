@@ -3,6 +3,7 @@
 //! (and never a tool whose permission is `deny`).
 
 pub mod docs;
+pub mod family;
 pub mod fs;
 pub mod sandbox;
 pub mod shell;
@@ -203,6 +204,12 @@ pub fn registry() -> Vec<ToolRef> {
         Arc::new(docs::CreateXlsx),
         Arc::new(docs::CreateDocx),
         Arc::new(docs::CreatePdf),
+        Arc::new(family::OpenFile),
+        Arc::new(family::DocaskServices),
+        Arc::new(family::DocaskSearch),
+        Arc::new(family::DocaskAsk),
+        Arc::new(family::IncaskOpenTickets),
+        Arc::new(family::IncaskReadExport),
     ]
 }
 
