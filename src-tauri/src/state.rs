@@ -32,6 +32,8 @@ pub struct AppState {
     pub window_visible: AtomicBool,
     pub browser: tokio::sync::Mutex<Option<crate::browser::Browser>>,
     pub browser_view: Mutex<crate::browser::BrowserView>,
+    #[cfg(windows)]
+    pub desktop: crate::desktop::DesktopHandle,
 }
 
 impl AppState {
@@ -48,6 +50,8 @@ impl AppState {
             window_visible: AtomicBool::new(true),
             browser: tokio::sync::Mutex::new(None),
             browser_view: Mutex::new(Default::default()),
+            #[cfg(windows)]
+            desktop: crate::desktop::DesktopHandle::start(),
         }
     }
 

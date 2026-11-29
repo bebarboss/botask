@@ -13,6 +13,7 @@ mod chats;
 mod cmd_browser;
 mod cmd_setup;
 mod db;
+mod desktop;
 mod logs;
 mod notify;
 mod pdf;

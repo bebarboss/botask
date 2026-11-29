@@ -33,11 +33,21 @@ export function ComputerPane({ detail, live, appTab }: { detail: ChatDetail; liv
   const { toast } = useApp();
   const [tab, setTab] = useState<Tab>("browser");
   const [view, setView] = useState<BrowserView | null>(null);
+  const [desk, setDesk] = useState<{ window: string; tree: string; highlight?: number | null } | null>(null);
   useEffect(() => {
     browserApi.view().then(setView);
-    const u = listen<BrowserView>("browser-view", (e) => setView(e.payload));
+    const subs = [
+      listen<BrowserView>("browser-view", (e) => {
+        setView(e.payload);
+        setTab("browser");
+      }),
+      listen<{ window: string; tree: string; highlight?: number | null }>("desktop-view", (e) => {
+        setDesk(e.payload);
+        setTab("app");
+      }),
+    ];
     return () => {
-      u.then((f) => f());
+      subs.forEach((p) => p.then((f) => f()));
     };
   }, []);
 
@@ -94,7 +104,17 @@ export function ComputerPane({ detail, live, appTab }: { detail: ChatDetail; liv
             <Tree text={view?.tree ?? ""} highlight={view?.highlight} />
           </>
         )}
-        {tab === "app" && (appTab ?? <div className="small dim">ยังไม่ได้ใช้แอปบนเดสก์ท็อป</div>)}
+        {tab === "app" &&
+          (appTab ??
+            (desk ? (
+              <>
+                <div className="urlbar">{desk.window}</div>
+                <div className="small dim">สิ่งที่บอทเห็น (UI Automation / OCR)</div>
+                <Tree text={desk.tree} highlight={desk.highlight} />
+              </>
+            ) : (
+              <div className="small dim">ยังไม่ได้ใช้แอปบนเดสก์ท็อป — เปิดสิทธิ์ "แอปบนเดสก์ท็อป" ในหน้ารายละเอียดบอทก่อน</div>
+            )))}
         {tab === "terminal" && (
           <>
             {term.length === 0 && <div className="small dim">ยังไม่ได้รันคำสั่งในแชทนี้</div>}

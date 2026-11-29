@@ -3,6 +3,8 @@
 //! (and never a tool whose permission is `deny`).
 
 pub mod browser;
+#[cfg(windows)]
+pub mod desktop;
 pub mod docs;
 pub mod family;
 pub mod fs;
@@ -192,7 +194,8 @@ pub trait Tool: Send + Sync {
 pub type ToolRef = Arc<dyn Tool>;
 
 pub fn registry() -> Vec<ToolRef> {
-    vec![
+    #[allow(unused_mut)]
+    let mut v: Vec<ToolRef> = vec![
         Arc::new(todo::Todo),
         Arc::new(fs::Read),
         Arc::new(fs::List),
@@ -223,7 +226,18 @@ pub fn registry() -> Vec<ToolRef> {
         Arc::new(browser::WaitFor),
         Arc::new(browser::Tabs),
         Arc::new(browser::Back),
-    ]
+    ];
+    #[cfg(windows)]
+    v.extend([
+        Arc::new(desktop::ListWindows) as ToolRef,
+        Arc::new(desktop::WindowSnapshot),
+        Arc::new(desktop::UiAction),
+        Arc::new(desktop::SendKeys),
+        Arc::new(desktop::OcrWindow),
+        Arc::new(desktop::ClickText),
+        Arc::new(desktop::Screenshot),
+    ]);
+    v
 }
 
 /// The tools this bot may see in this context.

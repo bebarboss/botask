@@ -112,3 +112,19 @@
 - **สถานะ login**: ดูแค่ host + วันหมดอายุของ cookie (จาก CDP `Storage.getCookies` ถ้า Chrome เปิดอยู่ หรือจาก
   สำเนาไฟล์ `Default\Network\Cookies` ถ้าปิดอยู่) ไม่อ่าน/เก็บค่า cookie; มี cookie ที่ยังไม่หมดอายุ = ใช้ได้,
   มีแต่หมดอายุ = หมดอายุ, ไม่มี = ยังไม่ login "ออกจากระบบ" ลบ cookie ของโดเมนนั้น (ผ่าน CDP หรือ SQLite ตอนปิด)
+
+## M7 Desktop agent
+- **UI Automation บน thread เฉพาะ** (`botask-uia`) เพราะ COM element ต้องอยู่ thread เดียวกับที่สร้าง งานส่งผ่าน
+  channel แล้วรอผลแบบ async; ref ของ element ใช้ได้จนกว่าจะ `window_snapshot` ครั้งถัดไป; window = HWND
+- **ชื่อเครื่องมือ**: `list_windows`, `window_snapshot`, `ui_action` (action = invoke | set_value | toggle | expand |
+  select | focus — รวมเป็นตัวเดียวเพื่อให้รายการเครื่องมือสั้น ลด token), `send_keys`, `ocr_window`, `click_text`,
+  `screenshot` (เฉพาะโมเดลที่รองรับ vision)
+- **OCR สำรองใช้ Windows.Media.Ocr** แทน PaddleOCR ONNX ของ DocAsk เพราะไม่ต้องแนบโมเดล ~20 MB + onnxruntime
+  ในตัวติดตั้ง ใช้ภาษาไทยเมื่อเครื่องมี language pack ไทย (Settings › Time & language › Language › Thai › OCR)
+  ไม่มีก็ใช้ภาษาของโปรไฟล์ผู้ใช้; `window_snapshot` ที่ได้โครงน้อยกว่า 3 รายการจะต่อ OCR ให้อัตโนมัติ
+- **click_text** โฟกัสหน้าต่างก่อน จับภาพ (xcap) → OCR → หาคำ (รวมคำติดกันได้ 8 คำ เพราะ OCR แยกคำไทย)
+  → คลิกกลางกรอบด้วย SendInput (uiautomation::inputs::Mouse)
+- **ความเสี่ยง**: ทั้งหมวดค่าเริ่มต้น `ask` (แม้แต่การอ่าน เพราะเห็นข้อมูลของแอปอื่น) และปิดไว้จนกว่าจะเปิดหมวดให้บอท;
+  `invoke`/`click_text` ที่ชื่อสื่อถึงการส่ง และ `send_keys` ที่มี `{enter}` = External
+- **screenshot** ย่อภาพเหลือกว้างสุด 1600 px แล้วส่งเป็นข้อความ user ที่มี image_url ถัดจากผลของเครื่องมือ
+  (tool message ส่งรูปไม่ได้ในหลาย gateway)
