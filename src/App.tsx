@@ -7,6 +7,7 @@ import { ChatView } from "./components/ChatView";
 import { NewBotDialog } from "./components/NewBotDialog";
 import BotDetails from "./pages/BotDetails";
 import Approvals from "./pages/Approvals";
+import { CodingPane } from "./components/CodingPane";
 
 export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -27,7 +28,7 @@ function Shell() {
   let page;
   switch (route.page) {
     case "chat":
-      page = <ChatView chatId={route.chatId} />;
+      page = <ChatView chatId={route.chatId} right={(d, live, reload) => (d.chat.workspace ? <CodingPane detail={d} live={live} onChange={reload} /> : null)} />;
       break;
     case "bot":
       page = <BotDetails botId={route.botId} />;

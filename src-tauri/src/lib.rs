@@ -13,6 +13,7 @@ mod db;
 mod logs;
 mod notify;
 mod settings;
+mod snapshots;
 mod state;
 mod tools;
 
@@ -81,6 +82,8 @@ pub fn run() {
             approval::list_approvals,
             logs::list_logs,
             tools::list_tools,
+            snapshots::list_snapshots,
+            snapshots::undo_task,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BotAsk");

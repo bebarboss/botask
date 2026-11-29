@@ -213,3 +213,9 @@ export const chatApi = {
 
 export type ToolInfo = { name: string; group: string; risk: "read" | "write" | "external"; description: string };
 export const toolApi = { list: () => invoke<ToolInfo[]>("list_tools") };
+
+export type TaskSnapshot = { taskId: string; createdAt: number; restored: boolean; files: { path: string; created: boolean; restored: boolean }[] };
+export const snapApi = {
+  list: (chatId: string) => invoke<TaskSnapshot[]>("list_snapshots", { chatId }),
+  undo: (taskId: string) => invoke<number>("undo_task", { taskId }),
+};

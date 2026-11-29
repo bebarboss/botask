@@ -2,7 +2,10 @@
 //! Tools are registered in one registry; each bot only sees the groups it has enabled
 //! (and never a tool whose permission is `deny`).
 
+pub mod fs;
 pub mod sandbox;
+pub mod shell;
+pub mod todo;
 
 use crate::bots::{Bot, Mode};
 use crate::settings::Settings;
@@ -96,6 +99,8 @@ pub struct Assessment {
     /// context line for the card
     pub context: String,
     pub preview: Preview,
+    /// the call will fail anyway (bad path, deny list …) — skip the approval card
+    pub will_fail: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -184,8 +189,16 @@ pub trait Tool: Send + Sync {
 pub type ToolRef = Arc<dyn Tool>;
 
 pub fn registry() -> Vec<ToolRef> {
-    let v: Vec<ToolRef> = vec![];
-    v
+    vec![
+        Arc::new(todo::Todo),
+        Arc::new(fs::Read),
+        Arc::new(fs::List),
+        Arc::new(fs::Write),
+        Arc::new(fs::Edit),
+        Arc::new(fs::Glob),
+        Arc::new(fs::Grep),
+        Arc::new(shell::PowerShell),
+    ]
 }
 
 /// The tools this bot may see in this context.

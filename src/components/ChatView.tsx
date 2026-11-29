@@ -72,7 +72,7 @@ export function ChatView({
   footerExtra,
 }: {
   chatId: string;
-  right?: (d: ChatDetail, live: LiveState) => ReactNode;
+  right?: (d: ChatDetail, live: LiveState, reload: () => void) => ReactNode;
   onLive?: (live: LiveState) => void;
   footerExtra?: (d: ChatDetail) => ReactNode;
 }) {
@@ -288,13 +288,22 @@ export function ChatView({
                     : ""}
               </div>
             )}
+            {running && chat && (() => {
+              const next = chat.todo.find((t) => t.status === "in_progress") ?? chat.todo.find((t) => t.status === "pending");
+              return next ? (
+                <div className="next-line">
+                  <span className="dot wait" />
+                  ถัดไป: {next.text}
+                </div>
+              ) : null;
+            })()}
             {detail && !running && footerExtra?.(detail)}
           </div>
         </div>
 
         {chat && <Composer chatId={chat.id} running={running} placeholder={isGroup ? "สั่งงานทีม… พิมพ์ @ เพื่อเรียกบอท" : `สั่งงาน ${bot?.name ?? "บอท"}… พิมพ์ @ เพื่อเรียกบอทตัวอื่น`} bots={mentionable} onSent={load} />}
       </main>
-      {detail && right?.(detail, live)}
+      {detail && right?.(detail, live, load)}
     </div>
   );
 }

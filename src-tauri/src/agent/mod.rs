@@ -476,7 +476,7 @@ async fn run_task_inner(
                     let risk = a.risk.unwrap_or(t.risk());
                     let mode = bot.mode_for(t.name(), t.risk(), t.group());
                     let allowed = task_allowed(&st, task_id, t.name(), workspace.as_deref(), &st.settings());
-                    let g = approval::gate(mode, risk, &a, chat.auto_review, allowed);
+                    let g = if a.will_fail { Gate::Run } else { approval::gate(mode, risk, &a, chat.auto_review, allowed) };
                     (risk, g, a)
                 }
                 _ => (Risk::Read, Gate::Run, tools::Assessment::default()),
