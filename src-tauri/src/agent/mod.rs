@@ -397,6 +397,7 @@ async fn run_task_inner(
     let started = Instant::now();
     let (mut prompt_tokens, mut completion_tokens, mut steps) = (0u64, 0u64, 0usize);
     let mut nudges = 0;
+    let mut continues = 0;
     for _round in 0..MAX_STEPS {
         if cancel.is_cancelled() {
             return Err(AppError::cancelled());
@@ -440,6 +441,9 @@ async fn run_task_inner(
             }
         }
 
+        // finish_reason "length": the reply hit max_tokens and was cut mid-sentence.
+        let cut = res.finish_reason.as_deref() == Some("length");
+        let cut_meta = json!({"cut": true});
         let tool_calls_json = if res.tool_calls.is_empty() {
             None
         } else {
@@ -454,7 +458,7 @@ async fn run_task_inner(
             let conn = st.db.lock();
             chats::add_message(
                 &conn,
-                NewMessage { chat_id, task_id: Some(task_id), bot_id: Some(bot_id), role: "assistant", content: &res.content, tool_calls: tool_calls_json.as_ref(), tool_call_id: None, name: None, meta: None },
+                NewMessage { chat_id, task_id: Some(task_id), bot_id: Some(bot_id), role: "assistant", content: &res.content, tool_calls: tool_calls_json.as_ref(), tool_call_id: None, name: None, meta: cut.then_some(&cut_meta) },
             )?;
             conn.execute(
                 "UPDATE tasks SET prompt_tokens=?2, completion_tokens=?3 WHERE id=?1",
@@ -467,6 +471,24 @@ async fn run_task_inner(
         let cap = settings.task_token_cap;
         if cap > 0 && prompt_tokens + completion_tokens > cap {
             return Err(AppError::new("token_cap", format!("หยุดงาน: ใช้ token เกินเพดานต่องาน ({cap} token) — ปรับได้ที่ ตั้งค่า › การใช้ token")));
+        }
+        if res.tool_calls.is_empty() && cut && continues < 4 {
+            continues += 1;
+            chats::add_message(
+                &st.db.lock(),
+                NewMessage {
+                    chat_id,
+                    task_id: Some(task_id),
+                    bot_id: Some(bot_id),
+                    role: "nudge",
+                    content: "[ระบบ] คำตอบถูกตัดเพราะยาวเกินขีดจำกัดต่อรอบ ให้เขียนต่อจากตัวอักษรสุดท้ายทันที ห้ามขึ้นต้นใหม่ ห้ามทวนข้อความเดิม ห้ามเกริ่น",
+                    tool_calls: None,
+                    tool_call_id: None,
+                    name: None,
+                    meta: None,
+                },
+            )?;
+            continue;
         }
         if res.tool_calls.is_empty() {
             // Some models announce the next step ("ลองอ่านไฟล์…") and stop without calling a tool.
@@ -498,6 +520,10 @@ async fn run_task_inner(
             let (args, parse_error) = match serde_json::from_str::<Value>(&call.arguments) {
                 Ok(v) if v.is_object() => (v, None),
                 Ok(_) => (json!({}), Some("arguments ต้องเป็น JSON object".to_string())),
+                Err(_) if cut => (
+                    json!({}),
+                    Some("ไม่ได้รัน: คำสั่งถูกตัดกลางคันเพราะยาวเกินขีดจำกัดต่อรอบ ให้แบ่งงานเป็นชิ้นเล็กลง เช่น เขียนไฟล์สั้นลงหรือแยกเป็นหลายไฟล์/หลายรอบ".to_string()),
+                ),
                 Err(e) => (json!({}), Some(format!("arguments ไม่ใช่ JSON ที่ถูกต้อง: {e}"))),
             };
             let (risk, gate, assessment) = match &tool {

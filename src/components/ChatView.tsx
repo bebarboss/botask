@@ -367,9 +367,12 @@ function TaskBlock({
     return () => window.clearInterval(t);
   }, [isRunning]);
 
-  const lastText = texts.length ? texts[texts.length - 1] : null;
-  const earlier = texts.slice(0, -1);
-  const finalText = (live?.text ?? "") || lastText?.content || "";
+  // A reply cut at max_tokens (meta.cut) is continued in the next round: show the chain as one text.
+  const liveText = live?.text ?? "";
+  let chainStart = liveText ? texts.length : Math.max(0, texts.length - 1);
+  while (chainStart > 0 && texts[chainStart - 1].meta?.cut) chainStart--;
+  const earlier = texts.slice(0, chainStart);
+  const finalText = texts.slice(chainStart).map((t) => t.content).join("") + liveText;
   const variants = finalText ? splitVariants(finalText) : null;
 
   const body = (
