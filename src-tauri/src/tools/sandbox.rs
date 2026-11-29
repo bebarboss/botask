@@ -65,7 +65,8 @@ pub fn resolve(input: &str, base: Option<&Path>, roots: &[PathBuf]) -> AppResult
 }
 
 pub fn is_allowed(real: &Path, roots: &[PathBuf]) -> bool {
-    roots.iter().filter_map(|r| canon(r)).any(|root| {
+    // a root that doesn't exist yet can't be canonicalised — compare its absolute form instead
+    roots.iter().filter_map(|r| canon(r).or_else(|| r.is_absolute().then(|| r.clone()))).any(|root| {
         let a = real.to_string_lossy().to_lowercase();
         let b = root.to_string_lossy().to_lowercase();
         let b = b.trim_end_matches('\\');

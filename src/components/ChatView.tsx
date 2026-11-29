@@ -85,7 +85,13 @@ export function ChatView({
 
   const load = useCallback(async () => {
     try {
-      setDetail(await chatApi.detail(chatId));
+      const d = await chatApi.detail(chatId);
+      setDetail(d);
+      // came back to a chat whose bot is still working → re-attach the live view
+      if (d.chat.running) {
+        const r = (await chatApi.running()).find((x) => x.chatId === chatId && x.taskId);
+        if (r) setLive((l) => (l.taskId ? l : { ...l, taskId: r.taskId, botId: r.botId }));
+      }
     } catch (e) {
       toast(errMsg(e));
     }

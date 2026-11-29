@@ -60,7 +60,7 @@ impl Tool for Read {
         format!("อ่านไฟล์ {}", opt_str(args, "path").unwrap_or_default())
     }
     async fn execute(&self, ctx: &ToolCtx, args: Value) -> AppResult<ToolOutput> {
-        let path = ctx.resolve(&arg_str(&args, "path")?)?;
+        let path = ctx.resolve_read(&arg_str(&args, "path")?)?;
         if path.is_dir() {
             return Err(AppError::new("is_dir", "path นี้เป็นโฟลเดอร์ — ใช้ list แทน"));
         }

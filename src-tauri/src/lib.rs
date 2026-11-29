@@ -108,6 +108,9 @@ pub fn run() {
             let conn = db::open(&dir.join("botask.db"))?;
             db::purge_old_logs(&conn)?;
             app.manage(AppState::new(dir, conn));
+            for f in app.state::<AppState>().settings().allowed_folders {
+                let _ = std::fs::create_dir_all(&f);
+            }
             let h = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let _ = apps::scan_apps(h).await;

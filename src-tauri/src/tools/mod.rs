@@ -142,6 +142,8 @@ pub struct ToolCtx {
     pub members: Vec<Bot>,
     /// (bot id, message) queued by `handoff`
     pub handoffs: crate::agent::Handoffs,
+    /// files the user attached in this chat (readable even outside the allowed folders)
+    pub attachments: Vec<PathBuf>,
 }
 
 impl ToolCtx {
@@ -152,6 +154,20 @@ impl ToolCtx {
             v.push(w.clone());
         }
         v
+    }
+
+    /// Like `resolve`, but also lets read-only tools open files the user attached in this chat.
+    pub fn resolve_read(&self, p: &str) -> AppResult<PathBuf> {
+        match self.resolve(p) {
+            Ok(x) => Ok(x),
+            Err(e) => {
+                let raw = p.trim().trim_matches('"');
+                match dunce::canonicalize(raw) {
+                    Ok(c) if self.attachments.iter().any(|a| a.to_string_lossy().eq_ignore_ascii_case(&c.to_string_lossy())) => Ok(c),
+                    _ => Err(e),
+                }
+            }
+        }
     }
 
     /// Resolve a path argument (relative → workspace or first allowed folder) inside the sandbox.

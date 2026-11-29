@@ -260,7 +260,7 @@ impl Tool for IncaskReadExport {
         format!("อ่านผลจาก IncAsk {}", opt_str(args, "path").unwrap_or_default())
     }
     async fn execute(&self, ctx: &ToolCtx, args: Value) -> AppResult<ToolOutput> {
-        let path = ctx.resolve(&arg_str(&args, "path")?)?;
+        let path = ctx.resolve_read(&arg_str(&args, "path")?)?;
         let bytes = std::fs::read(&path)?;
         let text = String::from_utf8_lossy(&bytes);
         let text = text.trim_start_matches('\u{feff}');
