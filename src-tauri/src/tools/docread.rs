@@ -287,8 +287,7 @@ pub fn read_rows(t: &Table, start: usize, count: usize, cols: &[usize]) -> Strin
     let names: Vec<String> = cols.iter().map(|i| format!("{} \"{}\"", col_letter(*i), clip(&t.header[*i], 60))).collect();
     let mut out = format!("ชีต \"{}\" · คอลัมน์: {}\n", t.name, names.join(" | "));
     let mut last = start - 1;
-    for i in (start - 1)..total.min(start - 1 + count.max(1)) {
-        let r = &t.rows[i];
+    for (i, r) in t.rows.iter().enumerate().take(start - 1 + count.max(1)).skip(start - 1) {
         let line = format!("แถว {}: {}\n", i + 1, cols.iter().map(|c| clip(&r[*c], CELL_CHARS)).collect::<Vec<_>>().join(" | "));
         if last >= start && out.chars().count() + line.chars().count() > OUT_CHARS {
             break;
