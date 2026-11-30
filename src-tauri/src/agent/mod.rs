@@ -398,17 +398,22 @@ async fn run_task_inner(
     let (mut prompt_tokens, mut completion_tokens, mut steps) = (0u64, 0u64, 0usize);
     let mut nudges = 0;
     let mut continues = 0;
+    let mut retried_400 = false;
+    // real/estimated prompt tokens, learnt from the gateway's usage reports.
+    // Starts high: Thai often costs more tokens than our estimate.
+    let mut calib: f64 = 1.5;
     for _round in 0..MAX_STEPS {
         if cancel.is_cancelled() {
             return Err(AppError::cancelled());
         }
         let mut messages = build_messages(app, &chat, &bot, &members, &sys, minfo.vision)?;
-        let mut est = est_messages(&messages) + est_value(&Value::Array(specs.clone()));
-        if est as f64 > COMPACT_AT * cw as f64 {
-            compact(app, &gw, &model_id, chat_id, cw).await?;
+        let spec_est = est_value(&Value::Array(specs.clone()));
+        let mut raw_est = est_messages(&messages) + spec_est;
+        if raw_est as f64 * calib > COMPACT_AT * cw as f64 && compact(app, &gw, &model_id, chat_id, cw, KEEP_SHARE, calib).await? {
             messages = build_messages(app, &chat, &bot, &members, &sys, minfo.vision)?;
-            est = est_messages(&messages) + est_value(&Value::Array(specs.clone()));
+            raw_est = est_messages(&messages) + spec_est;
         }
+        let est = (raw_est as f64 * calib) as u64;
         emit_ev(app, chat_id, task_id, bot_id, EventKind::Usage { prompt_tokens, completion_tokens, context_used: est, context_window: cw });
 
         let req = ChatRequest { model: model_id.clone(), messages, tools: specs.clone(), max_tokens: Some(minfo.max_output_tokens.min(16_000)), temperature: None };
@@ -427,11 +432,28 @@ async fn run_task_inner(
             emit(&a2, "gateway-status", &s);
             emit_ev(&a2, &c2, &t2, &b2, EventKind::Gateway { status: s });
         };
-        let res = gw.stream_chat(&req, &mut on_event, &mut on_status, cancel).await?;
+        let res = match gw.stream_chat(&req, &mut on_event, &mut on_status, cancel).await {
+            Ok(r) => r,
+            // LiteLLM often hides the upstream reason ("failed with the error above"). The usual
+            // cause is a history over the model's real limit: compact hard and retry once.
+            Err(e) if e.status == Some(400) && !retried_400 => {
+                retried_400 = true;
+                calib = calib.max(2.0);
+                if compact(app, &gw, &model_id, chat_id, cw, 0.15, calib).await? {
+                    emit_ev(app, chat_id, task_id, bot_id, EventKind::TextReset);
+                    continue;
+                }
+                return Err(e);
+            }
+            Err(e) => return Err(e),
+        };
         *st.gateway_status.lock() = GatewayStatus::Ok;
 
         match &res.usage {
             Some(u) => {
+                if u.prompt_tokens > 0 && raw_est > 0 {
+                    calib = (u.prompt_tokens as f64 / raw_est as f64).clamp(0.5, 4.0);
+                }
                 prompt_tokens += u.prompt_tokens;
                 completion_tokens += u.completion_tokens;
             }
@@ -708,7 +730,11 @@ fn build_messages(app: &AppHandle, chat: &chats::Chat, bot: &Bot, members: &[Bot
     let mut out = vec![json!({"role": "system", "content": sys})];
     if let Some(sum) = kv_get(&conn, &summary_key(&chat.id)) {
         out.push(json!({"role": "user", "content": format!("[สรุปบทสนทนาก่อนหน้า — ข้อความเก่าถูกย่อเพื่อประหยัด context]\n{sum}")}));
-        out.push(json!({"role": "assistant", "content": "รับทราบสรุปแล้ว"}));
+        // history may now start mid-task with this bot's own turn: keep roles alternating
+        let first_is_mine = rows.iter().find(|m| !m.hidden).is_some_and(|m| m.role == "assistant" && m.bot_id.as_deref() == Some(bot.id.as_str()));
+        if !first_is_mine {
+            out.push(json!({"role": "assistant", "content": "รับทราบสรุปแล้ว"}));
+        }
     }
     let mut open_calls: HashSet<String> = HashSet::new();
     let mut answered: HashSet<String> = HashSet::new();
@@ -857,13 +883,15 @@ fn reorder_tool_answers(msgs: Vec<Value>) -> Vec<Value> {
 }
 
 /// Summarise the older part of the chat so the prompt fits again.
-async fn compact(app: &AppHandle, gw: &Gateway, model: &str, chat_id: &str, cw: u64) -> AppResult<()> {
+/// Summarise the oldest messages and hide them. `keep_share` of the context window (in real
+/// tokens; `calib` converts our estimate) is kept verbatim. Returns false when nothing could be cut.
+async fn compact(app: &AppHandle, gw: &Gateway, model: &str, chat_id: &str, cw: u64, keep_share: f64, calib: f64) -> AppResult<bool> {
     let (rows, old_summary) = {
         let st = state(app);
         let conn = st.db.lock();
         (chats::messages(&conn, chat_id)?.into_iter().filter(|m| !m.hidden).collect::<Vec<_>>(), kv_get(&conn, &summary_key(chat_id)))
     };
-    let keep_budget = (KEEP_SHARE * cw as f64) as u64;
+    let keep_budget = (keep_share * cw as f64 / calib.max(0.1)) as u64;
     let mut acc = 0u64;
     let mut cut = rows.len();
     for (i, m) in rows.iter().enumerate().rev() {
@@ -874,12 +902,16 @@ async fn compact(app: &AppHandle, gw: &Gateway, model: &str, chat_id: &str, cw: 
         }
         cut = i;
     }
-    // cut at a user message so assistant/tool pairs stay together
-    while cut < rows.len() && rows[cut].role != "user" {
+    // Cut at the start of a turn (a user message, or an assistant message that is followed by its
+    // own tool replies) so call/result pairs stay together. A long task has only one user message,
+    // so cutting at user messages alone would never compact it.
+    let starts_turn = |m: &chats::Message| m.role == "user" || m.role == "assistant" || m.role == "nudge";
+    while cut < rows.len() && !starts_turn(&rows[cut]) {
         cut += 1;
     }
-    if cut == 0 || cut >= rows.len() {
-        return Ok(());
+    // always keep the latest bot turn
+    if cut == 0 || cut >= rows.len() - 1 {
+        return Ok(false);
     }
     let mut text = String::new();
     if let Some(s) = &old_summary {
@@ -906,5 +938,5 @@ async fn compact(app: &AppHandle, gw: &Gateway, model: &str, chat_id: &str, cw: 
     for m in &rows[..cut] {
         conn.execute("UPDATE messages SET hidden=1 WHERE id=?1", [m.id])?;
     }
-    Ok(())
+    Ok(true)
 }
