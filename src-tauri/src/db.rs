@@ -134,6 +134,31 @@ CREATE TABLE IF NOT EXISTS snapshots (
 );
 CREATE INDEX IF NOT EXISTS snapshots_task ON snapshots(task_id);
 
+CREATE TABLE IF NOT EXISTS llm_logs (
+  id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts                INTEGER NOT NULL,
+  kind              TEXT NOT NULL,
+  task_id           TEXT,
+  chat_id           TEXT,
+  model             TEXT NOT NULL,
+  est_tokens        INTEGER NOT NULL,
+  prompt_tokens     INTEGER,
+  completion_tokens INTEGER,
+  wait_ms           INTEGER NOT NULL,
+  n429              INTEGER NOT NULL,
+  ok                INTEGER NOT NULL,
+  error             TEXT
+);
+CREATE INDEX IF NOT EXISTS llm_logs_ts ON llm_logs(ts);
+
+CREATE TABLE IF NOT EXISTS checkpoints (
+  chat_id    TEXT PRIMARY KEY,
+  task_id    TEXT NOT NULL,
+  bot_id     TEXT NOT NULL,
+  data       TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS apps (
   name       TEXT PRIMARY KEY,
   exe        TEXT,
@@ -146,11 +171,19 @@ CREATE TABLE IF NOT EXISTS apps (
 pub fn open(path: &Path) -> AppResult<Connection> {
     let conn = Connection::open(path)?;
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    init(&conn)?;
+    Ok(conn)
+}
+
+/// Schema + clean-up of what the last session left behind.
+pub fn init(conn: &Connection) -> AppResult<()> {
     conn.execute_batch(SCHEMA)?;
     // anything that was waiting when the app last closed can no longer be answered
     conn.execute("UPDATE approvals SET status='expired', decided_at=?1 WHERE status='pending'", [now()])?;
-    conn.execute("UPDATE tasks SET status='interrupted', finished_at=?1 WHERE status IN ('running','waiting','paused')", [now()])?;
-    Ok(conn)
+    conn.execute("UPDATE tasks SET status='interrupted', finished_at=?1 WHERE status IN ('running','waiting','paused','waiting_quota')", [now()])?;
+    // their checkpoints stay: the chat offers "ทำต่อ"
+    crate::checkpoint::mark_interrupted(conn)?;
+    Ok(())
 }
 
 pub fn now() -> i64 {
@@ -170,5 +203,6 @@ pub fn kv_set(conn: &Connection, key: &str, value: &str) -> AppResult<()> {
 pub fn purge_old_logs(conn: &Connection) -> AppResult<()> {
     let cutoff = now() - 30 * 24 * 3600 * 1000;
     conn.execute("DELETE FROM tool_logs WHERE ts < ?1", [cutoff])?;
+    conn.execute("DELETE FROM llm_logs WHERE ts < ?1", [cutoff])?;
     Ok(())
 }

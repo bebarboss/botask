@@ -14,13 +14,20 @@ pub struct AppError {
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<u16>,
+    /// 429: seconds from the `Retry-After` header (internal, not sent to the UI)
+    #[serde(skip)]
+    pub retry_after_secs: Option<u64>,
 }
 
 pub type AppResult<T> = Result<T, AppError>;
 
 impl AppError {
     pub fn new(code: &str, message: impl Into<String>) -> Self {
-        Self { code: code.into(), message: message.into(), status: None }
+        Self { code: code.into(), message: message.into(), status: None, retry_after_secs: None }
+    }
+
+    pub fn is_rate_limited(&self) -> bool {
+        self.code == "http_429"
     }
 
     pub fn no_key() -> Self {
@@ -44,7 +51,7 @@ impl AppError {
             500..=599 => ("http_5xx", format!("gateway มีปัญหา ({status}): {detail}")),
             _ => ("http_other", format!("gateway ตอบ {status}: {detail}")),
         };
-        Self { code: code.into(), message, status: Some(status) }
+        Self { code: code.into(), message, status: Some(status), retry_after_secs: None }
     }
 
     /// Transport-level failures (gateway unreachable, 5xx, timeouts) — the agent pauses and waits.

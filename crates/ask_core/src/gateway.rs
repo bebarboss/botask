@@ -2,7 +2,7 @@
 //!
 //! * `/v1/chat/completions` with tool calling + streaming (SSE)
 //! * base URL accepted with or without a trailing `/v1`
-//! * 429 → retry with backoff, at most 5 times (honours `Retry-After`)
+//! * 429 → returned with its `Retry-After` (the app's per-minute quota flow waits and resends)
 //! * gateway down (unreachable / 5xx / timeout / broken stream) → *pause*: report
 //!   `GatewayStatus::Paused`, probe `/v1/models` until it answers, then *resume* and retry
 //! * the Bearer key is attached here and nowhere else; error text is redacted
@@ -18,7 +18,6 @@ use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
-pub const MAX_429_RETRIES: u32 = 5;
 /// Give up waiting for a dead gateway after this long.
 pub const MAX_PAUSE: Duration = Duration::from_secs(30 * 60);
 
@@ -142,8 +141,15 @@ impl Gateway {
 
     async fn error_from(&self, resp: reqwest::Response) -> AppError {
         let status = resp.status().as_u16();
+        let retry_after = resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| crate::quota::parse_retry_after(v, unix_secs()));
         let text = resp.text().await.unwrap_or_default();
-        self.redact(AppError::from_status(status, &text))
+        let mut e = self.redact(AppError::from_status(status, &text));
+        e.retry_after_secs = retry_after;
+        e
     }
 
     /// GET /v1/models → model ids. Also the probe used while paused.
@@ -325,7 +331,8 @@ impl Gateway {
         Ok(out)
     }
 
-    /// Streaming chat with the family's resilience rules (429 retry ×5, pause/resume when down).
+    /// Streaming chat with pause/resume when the gateway is down. A 429 is returned at once
+    /// (with `retry_after_secs`): the caller's per-minute quota flow waits and resends.
     pub async fn stream_chat(
         &self,
         req: &ChatRequest,
@@ -333,7 +340,6 @@ impl Gateway {
         on_status: &mut (dyn FnMut(GatewayStatus) + Send),
         cancel: &CancellationToken,
     ) -> AppResult<ChatResult> {
-        let mut rate_attempts = 0u32;
         let mut first = true;
         loop {
             if !first {
@@ -342,16 +348,7 @@ impl Gateway {
             first = false;
             match self.stream_once(req, on_event, cancel).await {
                 Ok(r) => return Ok(r),
-                Err(e) if e.code == "cancelled" => return Err(e),
-                Err(e) if e.code == "http_429" => {
-                    rate_attempts += 1;
-                    if rate_attempts > MAX_429_RETRIES {
-                        return Err(e);
-                    }
-                    let wait = 2u64.pow(rate_attempts).min(60);
-                    on_status(GatewayStatus::RateLimited { attempt: rate_attempts, wait_secs: wait });
-                    sleep_or_cancel(Duration::from_secs(wait), cancel).await?;
-                }
+                Err(e) if e.code == "cancelled" || e.is_rate_limited() => return Err(e),
                 Err(e) if e.is_gateway_down() => {
                     on_status(GatewayStatus::Paused { reason: e.message.clone() });
                     self.wait_until_up(cancel).await?;
@@ -442,6 +439,10 @@ async fn sleep_or_cancel(d: Duration, cancel: &CancellationToken) -> AppResult<(
         _ = tokio::time::sleep(d) => Ok(()),
         _ = cancel.cancelled() => Err(AppError::cancelled()),
     }
+}
+
+fn unix_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 fn now_ms() -> u128 {

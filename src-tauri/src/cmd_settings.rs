@@ -53,6 +53,75 @@ pub fn set_context_budget(app: AppHandle, budget: u64) -> AppResult<Settings> {
     state(&app).update_settings(|s| s.context_budget = budget)
 }
 
+/// Tokens-per-minute of the key and the % of it a request may fill before it waits.
+#[tauri::command]
+pub fn set_tpm(app: AppHandle, limit: u64, threshold_pct: u8) -> AppResult<Settings> {
+    if !(10..=100).contains(&threshold_pct) {
+        return Err(AppError::new("tpm", "เกณฑ์ต้องอยู่ระหว่าง 10–100%"));
+    }
+    state(&app).update_settings(|s| {
+        s.tpm_limit = limit;
+        s.tpm_threshold_pct = threshold_pct;
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LlmLogRow {
+    pub ts: i64,
+    pub kind: String,
+    pub model: String,
+    pub est_tokens: i64,
+    pub prompt_tokens: Option<i64>,
+    pub completion_tokens: Option<i64>,
+    pub wait_ms: i64,
+    pub n429: i64,
+    pub ok: bool,
+    pub error: Option<String>,
+}
+
+/// The latest requests to the model, newest first, plus the token use of the last minute.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LlmLog {
+    pub rows: Vec<LlmLogRow>,
+    pub last_minute: i64,
+}
+
+#[tauri::command]
+pub fn llm_log(app: AppHandle, limit: Option<u32>) -> AppResult<LlmLog> {
+    let st = state(&app);
+    let conn = st.db.lock();
+    let mut q = conn.prepare(
+        "SELECT ts,kind,model,est_tokens,prompt_tokens,completion_tokens,wait_ms,n429,ok,error FROM llm_logs ORDER BY id DESC LIMIT ?1",
+    )?;
+    let rows = q
+        .query_map([limit.unwrap_or(100).min(1000)], |r| {
+            Ok(LlmLogRow {
+                ts: r.get(0)?,
+                kind: r.get(1)?,
+                model: r.get(2)?,
+                est_tokens: r.get(3)?,
+                prompt_tokens: r.get(4)?,
+                completion_tokens: r.get(5)?,
+                wait_ms: r.get(6)?,
+                n429: r.get(7)?,
+                ok: r.get(8)?,
+                error: r.get(9)?,
+            })
+        })?
+        .filter_map(Result::ok)
+        .collect();
+    let last_minute: i64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(COALESCE(prompt_tokens,0)+COALESCE(completion_tokens,0)),0) FROM llm_logs WHERE ts>=?1",
+            [crate::db::now() - 60_000],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    Ok(LlmLog { rows, last_minute })
+}
+
 #[tauri::command]
 pub fn save_security(app: AppHandle, allowed_folders: Vec<String>, deny_list: Vec<String>, log_actions: bool) -> AppResult<Settings> {
     let mut folders = Vec::new();

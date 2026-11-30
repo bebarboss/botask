@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 pub const APP_NAME: &str = "BotAsk";
 pub const KEY_SERVICE: &str = "BotAsk/LiteLLM Gateway";
 pub const KEY_USER: &str = "virtual-key";
+/// bump when `Settings::migrate` gains a step
+pub const SETTINGS_REV: u32 = 2;
 
 pub fn credentials() -> ask_core::credentials::Credentials {
     ask_core::credentials::Credentials::new(KEY_SERVICE, KEY_USER)
@@ -38,6 +40,13 @@ pub struct Settings {
     /// working context per round: history beyond this is summarised (0 = the model's full window).
     /// Every round re-sends the whole history, so a smaller budget makes long tasks much cheaper.
     pub context_budget: u64,
+    /// the gateway key's tokens-per-minute limit (0 = no limit)
+    pub tpm_limit: u64,
+    /// hold a request when it would take the last minute above this % of `tpm_limit`
+    pub tpm_threshold_pct: u8,
+    /// settings format revision, for one-time migrations of changed defaults
+    #[serde(default)]
+    pub settings_rev: u32,
     pub allowed_folders: Vec<String>,
     pub deny_list: Vec<String>,
     pub shell_timeout_secs: u64,
@@ -69,7 +78,10 @@ impl Default for Settings {
             tool_calling: true,
             vision: false,
             task_token_cap: 500_000,
-            context_budget: 48_000,
+            context_budget: 32_000,
+            tpm_limit: 50_000,
+            tpm_threshold_pct: 90,
+            settings_rev: SETTINGS_REV,
             allowed_folders: docs.into_iter().collect(),
             deny_list: vec![
                 "Format-Volume".into(),
@@ -91,11 +103,32 @@ impl Default for Settings {
 
 impl Settings {
     pub fn load(conn: &rusqlite::Connection) -> Self {
-        crate::db::kv_get(conn, "settings").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        let mut s: Self = crate::db::kv_get(conn, "settings").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        s.migrate();
+        s
+    }
+
+    /// One-time moves of defaults that changed, without overriding values the user picked.
+    fn migrate(&mut self) {
+        if self.settings_rev < 2 {
+            // v0.1.5 shipped 48k as the default; with a 50k tokens-per-minute key that leaves
+            // no room for the answer, so the new default is 32k
+            if self.context_budget == 48_000 {
+                self.context_budget = 32_000;
+            }
+            self.settings_rev = 2;
+        }
     }
 
     pub fn save(&self, conn: &rusqlite::Connection) -> ask_core::AppResult<()> {
         crate::db::kv_set(conn, "settings", &serde_json::to_string(self)?)
+    }
+
+    #[cfg(test)]
+    pub fn from_json(s: &str) -> Self {
+        let mut v: Self = serde_json::from_str(s).unwrap();
+        v.migrate();
+        v
     }
 
     pub fn model_info(&self, id: &str) -> ModelInfo {
@@ -105,5 +138,28 @@ impl Settings {
             m.tool_calling = self.tool_calling;
             m
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_default_context_budget_moves_to_32k() {
+        let s = Settings::from_json(r#"{"contextBudget":48000}"#);
+        assert_eq!(s.context_budget, 32_000);
+        assert_eq!(s.settings_rev, SETTINGS_REV);
+        assert_eq!(s.tpm_limit, 50_000);
+        assert_eq!(s.tpm_threshold_pct, 90);
+    }
+
+    #[test]
+    fn a_budget_the_user_picked_is_kept() {
+        let s = Settings::from_json(r#"{"contextBudget":64000}"#);
+        assert_eq!(s.context_budget, 64_000);
+        // already migrated: 48k chosen on purpose afterwards stays
+        let s = Settings::from_json(&format!(r#"{{"contextBudget":48000,"settingsRev":{SETTINGS_REV}}}"#));
+        assert_eq!(s.context_budget, 48_000);
     }
 }

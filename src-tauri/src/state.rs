@@ -28,6 +28,8 @@ pub struct AppState {
     /// task id → tools allowed "for this task"
     pub task_allow: Mutex<HashMap<String, HashSet<String>>>,
     pub gateway_status: Mutex<GatewayStatus>,
+    /// tokens-per-minute window of the gateway key (shared by every bot and routine)
+    pub quota: Mutex<ask_core::quota::TokenWindow>,
     /// main window shown (someone is looking) — otherwise approvals also raise a notification
     pub window_visible: AtomicBool,
     pub browser: tokio::sync::Mutex<Option<crate::browser::Browser>>,
@@ -47,6 +49,7 @@ impl AppState {
             approvals: Mutex::new(HashMap::new()),
             task_allow: Mutex::new(HashMap::new()),
             gateway_status: Mutex::new(GatewayStatus::Ok),
+            quota: Mutex::new(Default::default()),
             window_visible: AtomicBool::new(true),
             browser: tokio::sync::Mutex::new(None),
             browser_view: Mutex::new(Default::default()),

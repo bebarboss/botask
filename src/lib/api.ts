@@ -40,6 +40,8 @@ export type Settings = {
   vision: boolean;
   taskTokenCap: number;
   contextBudget: number;
+  tpmLimit: number;
+  tpmThresholdPct: number;
   allowedFolders: string[];
   denyList: string[];
   shellTimeoutSecs: number;
@@ -113,7 +115,7 @@ export type Message = {
   id: number;
   taskId?: string | null;
   botId?: string | null;
-  role: "user" | "assistant" | "tool" | "notice" | "image" | "handoff";
+  role: "user" | "assistant" | "tool" | "notice" | "image" | "handoff" | "nudge" | "resume";
   content: string;
   toolCalls?: { id: string; function: { name: string; arguments: string } }[] | null;
   toolCallId?: string | null;
@@ -175,6 +177,40 @@ export type GatewayStatus =
   | { state: "paused"; reason: string }
   | { state: "resumed" };
 
+/** A request held back by the per-minute token budget. */
+export type QuotaWait = { until: number; reason: "quota" | "429"; need: number };
+
+/** Where a stopped task stands ("ทำต่อ"). */
+export type Checkpoint = {
+  taskId: string;
+  chatId: string;
+  botId: string;
+  round: number;
+  steps: number;
+  done: string[];
+  pending: string[];
+  next: string;
+  notesFiles: string[];
+  promptTokens: number;
+  completionTokens: number;
+  state: string;
+  waitingUntil: number | null;
+  updatedAt: number;
+};
+
+export type LlmLogRow = {
+  ts: number;
+  kind: string;
+  model: string;
+  estTokens: number;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  waitMs: number;
+  n429: number;
+  ok: boolean;
+  error: string | null;
+};
+
 export type AgentEvent = { chatId: string; taskId: string; botId: string } & (
   | { type: "started" }
   | { type: "text_delta"; text: string }
@@ -186,6 +222,7 @@ export type AgentEvent = { chatId: string; taskId: string; botId: string } & (
   | { type: "file_changed"; path: string; status: string }
   | { type: "usage"; promptTokens: number; completionTokens: number; contextUsed: number; contextWindow: number }
   | { type: "gateway"; status: GatewayStatus }
+  | { type: "quota"; wait: QuotaWait | null }
   | { type: "done"; status: string; error?: string | null }
   | { type: "chat_idle" }
 );
@@ -217,6 +254,9 @@ export const chatApi = {
   stop: (chatId: string) => invoke<void>("stop_chat", { chatId }),
   stopAll: () => invoke<void>("stop_all_bots"),
   running: () => invoke<{ chatId: string; taskId: string; botId: string }[]>("running_tasks"),
+  checkpoint: (chatId: string) => invoke<Checkpoint | null>("get_checkpoint", { chatId }),
+  resume: (chatId: string) => invoke<void>("resume_chat", { chatId }),
+  discardCheckpoint: (chatId: string) => invoke<void>("discard_checkpoint", { chatId }),
   decide: (id: string, decision: Decision) => invoke<void>("decide_approval", { id, decision }),
   approvals: (pendingOnly: boolean) => invoke<Approval[]>("list_approvals", { pendingOnly }),
   logs: (taskId?: string, limit?: number) => invoke<LogRow[]>("list_logs", { taskId: taskId ?? null, limit: limit ?? null }),
@@ -292,6 +332,8 @@ export const settingsApi = {
   usage: () => invoke<UsageStats>("usage_stats"),
   setTokenCap: (cap: number) => invoke<Settings>("set_token_cap", { cap }),
   setContextBudget: (budget: number) => invoke<Settings>("set_context_budget", { budget }),
+  setTpm: (limit: number, thresholdPct: number) => invoke<Settings>("set_tpm", { limit, thresholdPct }),
+  llmLog: (limit = 100) => invoke<{ rows: LlmLogRow[]; lastMinute: number }>("llm_log", { limit }),
   saveSecurity: (allowedFolders: string[], denyList: string[], logActions: boolean) => invoke<Settings>("save_security", { allowedFolders, denyList, logActions }),
   setStartup: (autostart: boolean, closeToTray: boolean) => invoke<Settings>("set_startup", { autostart, closeToTray }),
   version: () => invoke<string>("app_version"),

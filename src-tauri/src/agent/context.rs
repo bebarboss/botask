@@ -10,18 +10,24 @@ pub const COMPACT_AT: f64 = 0.75;
 /// After compaction the kept tail should fit in this share.
 pub const KEEP_SHARE: f64 = 0.35;
 
-/// Rough token estimate (no tokenizer download needed): ASCII ≈ 4 chars/token,
-/// Thai and other scripts ≈ 1.25 chars/token.
+/// The history-summary request keeps at most this many characters of old messages.
+pub const COMPACT_INPUT_CHARS: usize = 40_000;
+
+/// Token count with the bundled tiktoken tokenizer (the agent calibrates it against the
+/// gateway's reported usage).
 pub fn est_tokens(s: &str) -> u64 {
-    let (mut ascii, mut other) = (0u64, 0u64);
-    for c in s.chars() {
-        if c.is_ascii() {
-            ascii += 1;
-        } else {
-            other += 1;
-        }
+    ask_core::tokens::count(s) + 1
+}
+
+/// Keep the head and tail of a long text, marking the cut.
+pub fn truncate_middle(s: &str, max_chars: usize) -> String {
+    let n = s.chars().count();
+    if n <= max_chars {
+        return s.to_string();
     }
-    ascii / 4 + (other * 4) / 5 + 1
+    let head: String = s.chars().take(max_chars * 2 / 3).collect();
+    let tail: String = s.chars().skip(n - max_chars / 3).collect();
+    format!("{head}\n… [ตัดออก {} ตัวอักษร] …\n{tail}", n - head.chars().count() - tail.chars().count())
 }
 
 pub fn est_value(v: &Value) -> u64 {

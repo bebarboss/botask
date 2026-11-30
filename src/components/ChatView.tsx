@@ -2,7 +2,7 @@ import { KeyboardEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useS
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { ArrowUp, Ban, Check, ChevronDown, CircleSlash, FolderOpen, Loader2, Paperclip, Square, X } from "lucide-react";
-import { AgentEvent, Bot, ChatDetail, chatApi, errMsg, GatewayStatus, Message, Task } from "../lib/api";
+import { AgentEvent, Bot, ChatDetail, chatApi, Checkpoint, errMsg, GatewayStatus, Message, QuotaWait, Task } from "../lib/api";
 import { useApp } from "../lib/store";
 import { ApprovalCard } from "./ApprovalCard";
 import { Avatar, AvatarStack } from "./Avatar";
@@ -18,15 +18,19 @@ export type LiveState = {
   steps: { callId: string; title: string; done?: boolean; ok?: boolean }[];
   usage: Usage | null;
   gateway: GatewayStatus | null;
+  /** held back by the per-minute token budget — shown here only, never stored in the chat */
+  quota: QuotaWait | null;
 };
 
-const EMPTY_LIVE: LiveState = { text: "", taskId: null, botId: null, steps: [], usage: null, gateway: null };
+const EMPTY_LIVE: LiveState = { text: "", taskId: null, botId: null, steps: [], usage: null, gateway: null, quota: null };
 
 type Block = { kind: "user"; m: Message } | { kind: "task"; taskId: string; botId: string; items: Message[] };
 
 function blocks(messages: Message[]): Block[] {
   const out: Block[] = [];
   for (const m of messages) {
+    // system notes for the bot (resume after a stop) are not part of the conversation view
+    if (m.role === "resume") continue;
     if (m.role === "user" && !m.taskId) {
       out.push({ kind: "user", m });
       continue;
@@ -79,6 +83,7 @@ export function ChatView({
   const { bots, botById, go, toast, settings } = useApp();
   const [detail, setDetail] = useState<ChatDetail | null>(null);
   const [live, setLive] = useState<LiveState>(EMPTY_LIVE);
+  const [checkpoint, setCheckpoint] = useState<Checkpoint | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const reloadTimer = useRef<number>();
@@ -87,6 +92,7 @@ export function ChatView({
     try {
       const d = await chatApi.detail(chatId);
       setDetail(d);
+      setCheckpoint(d.chat.running ? null : await chatApi.checkpoint(chatId));
       // came back to a chat whose bot is still working → re-attach the live view
       if (d.chat.running) {
         const r = (await chatApi.running()).find((x) => x.chatId === chatId && x.taskId);
@@ -142,16 +148,19 @@ export function ChatView({
           case "gateway":
             setLive((l) => ({ ...l, gateway: ev.status.state === "resumed" ? null : ev.status }));
             break;
+          case "quota":
+            setLive((l) => ({ ...l, quota: ev.wait }));
+            break;
           case "todo":
           case "file_changed":
             reloadSoon();
             break;
           case "done":
-            setLive((l) => ({ ...l, text: "", steps: [], gateway: null }));
+            setLive((l) => ({ ...l, text: "", steps: [], gateway: null, quota: null }));
             reloadSoon();
             break;
           case "chat_idle":
-            setLive((l) => ({ ...l, text: "", steps: [], taskId: null, gateway: null }));
+            setLive((l) => ({ ...l, text: "", steps: [], taskId: null, gateway: null, quota: null }));
             reloadSoon();
             break;
         }
@@ -294,6 +303,25 @@ export function ChatView({
                     : ""}
               </div>
             )}
+            {live.quota && <QuotaNotice wait={live.quota} />}
+            {!running && checkpoint && chat && (
+              <ResumeCard
+                cp={checkpoint}
+                onResume={async () => {
+                  try {
+                    await chatApi.resume(chat.id);
+                    setCheckpoint(null);
+                    load();
+                  } catch (e) {
+                    toast(errMsg(e));
+                  }
+                }}
+                onDiscard={async () => {
+                  await chatApi.discardCheckpoint(chat.id);
+                  setCheckpoint(null);
+                }}
+              />
+            )}
             {running && chat && (() => {
               const next = chat.todo.find((t) => t.status === "in_progress") ?? chat.todo.find((t) => t.status === "pending");
               return next ? (
@@ -310,6 +338,40 @@ export function ChatView({
         {chat && <Composer chatId={chat.id} running={running} placeholder={isGroup ? "สั่งงานทีม… พิมพ์ @ เพื่อเรียกบอท" : `สั่งงาน ${bot?.name ?? "บอท"}… พิมพ์ @ เพื่อเรียกบอทตัวอื่น`} bots={mentionable} onSent={load} />}
       </main>
       {detail && right?.(detail, live, load)}
+    </div>
+  );
+}
+
+/** "กำลังรอโควตา" with a countdown. A UI status only — nothing is written to the chat. */
+function QuotaNotice({ wait }: { wait: QuotaWait }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = window.setInterval(() => tick((x) => x + 1), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  const left = Math.max(0, Math.ceil((wait.until - Date.now()) / 1000));
+  return (
+    <div className="notice" role="status" aria-live="polite">
+      <Loader2 size={14} className="spin" aria-hidden="true" /> กำลังรอโควตา
+      {wait.reason === "429" ? " (gateway ขอให้รอ)" : " (ใช้ token ครบเกณฑ์ต่อนาทีแล้ว)"} — ส่งต่อใน {left} วินาที · คำขอนี้ใช้ราว {wait.need.toLocaleString("th-TH")} token
+    </div>
+  );
+}
+
+function ResumeCard({ cp, onResume, onDiscard }: { cp: Checkpoint; onResume: () => void; onDiscard: () => void }) {
+  return (
+    <div className="card" role="status" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 6 }}>
+      <span style={{ fontWeight: 500 }}>งานค้างไว้ — หยุดตอนจะส่งรอบที่ {cp.round} (ทำไปแล้ว {cp.steps} ขั้นตอน)</span>
+      {cp.pending.length > 0 && <span className="small dim">ยังค้าง: {cp.pending.join(" · ")}</span>}
+      {cp.notesFiles.length > 0 && <span className="small dim mono" style={{ overflowWrap: "anywhere" }}>บันทึก: {cp.notesFiles.join(", ")}</span>}
+      <div className="row" style={{ gap: 8 }}>
+        <button className="btn sm primary" onClick={onResume}>
+          ทำต่อ
+        </button>
+        <button className="btn sm quiet" onClick={onDiscard}>
+          ไม่ทำต่อ
+        </button>
+      </div>
     </div>
   );
 }

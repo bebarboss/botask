@@ -6,7 +6,9 @@ pub mod credentials;
 pub mod errors;
 pub mod gateway;
 pub mod paths;
+pub mod quota;
 pub mod redact;
+pub mod tokens;
 pub mod updater;
 pub mod vscode;
 

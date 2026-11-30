@@ -10,11 +10,13 @@ mod approval;
 mod bots;
 mod browser;
 mod chats;
+mod checkpoint;
 mod cmd_browser;
 mod cmd_settings;
 mod cmd_setup;
 mod db;
 mod desktop;
+mod llm;
 mod logs;
 mod notify;
 mod pdf;
@@ -177,6 +179,9 @@ pub fn run() {
             chats::set_workspace,
             chats::chat_detail,
             agent::send_message,
+            agent::resume_chat,
+            agent::get_checkpoint,
+            agent::discard_checkpoint,
             agent::stop_chat,
             agent::stop_all_bots,
             agent::running_tasks,
@@ -210,6 +215,8 @@ pub fn run() {
             cmd_settings::usage_stats,
             cmd_settings::set_token_cap,
             cmd_settings::set_context_budget,
+            cmd_settings::set_tpm,
+            cmd_settings::llm_log,
             cmd_settings::save_security,
             cmd_settings::set_startup,
             cmd_settings::app_version,

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { Check, CircleAlert, Loader2, X } from "lucide-react";
-import { api, chatApi, errMsg, KeyInfo, KeyStatus, LogRow, settingsApi, TestReport, UpdateInfo, UsageStats } from "../lib/api";
+import { api, chatApi, errMsg, KeyInfo, KeyStatus, LlmLogRow, LogRow, settingsApi, TestReport, UpdateInfo, UsageStats } from "../lib/api";
 import { useApp } from "../lib/store";
 
 const SECTIONS: [string, string][] = [
@@ -14,7 +14,8 @@ const SECTIONS: [string, string][] = [
 ];
 
 const CAPS = [100_000, 200_000, 500_000, 1_000_000, 2_000_000, 0];
-const BUDGETS = [32_000, 48_000, 64_000, 100_000, 0];
+const BUDGETS = [16_000, 32_000, 48_000, 64_000, 100_000, 0];
+const PCTS = [50, 70, 80, 90, 100];
 const n = (x: number) => x.toLocaleString("th-TH");
 
 export default function SettingsPage({ section }: { section?: string }) {
@@ -33,6 +34,8 @@ export default function SettingsPage({ section }: { section?: string }) {
   // usage
   const [usage, setUsage] = useState<UsageStats | null>(null);
   const [budget, setBudget] = useState<KeyInfo | null>(null);
+  const [tpm, setTpm] = useState(String(settings.tpmLimit ?? 50_000));
+  const [llmLog, setLlmLog] = useState<{ rows: LlmLogRow[]; lastMinute: number } | null>(null);
   // security
   const [folders, setFolders] = useState(settings.allowedFolders);
   const [deny, setDeny] = useState(settings.denyList.join(", "));
@@ -245,7 +248,7 @@ export default function SettingsPage({ section }: { section?: string }) {
                   ความจำระหว่างทำงานต่อรอบ
                   <span className="small dim">ประวัติที่เกินจะถูกย่อเป็นสรุป ยิ่งน้อยงานยาวยิ่งใช้ token น้อย แต่บอทจำรายละเอียดเก่าได้น้อยลง</span>
                 </label>
-                <select id="s-budget" className="select" style={{ width: "auto", minHeight: 38 }} value={settings.contextBudget ?? 48_000} onChange={(e) => run(() => settingsApi.setContextBudget(Number(e.target.value))).then((s) => s && setSettings(s))}>
+                <select id="s-budget" className="select" style={{ width: "auto", minHeight: 38 }} value={settings.contextBudget ?? 32_000} onChange={(e) => run(() => settingsApi.setContextBudget(Number(e.target.value))).then((s) => s && setSettings(s))}>
                   {BUDGETS.map((b) => (
                     <option key={b} value={b}>
                       {b ? `${n(b)} token` : "เต็มขนาดของโมเดล"}
@@ -253,6 +256,79 @@ export default function SettingsPage({ section }: { section?: string }) {
                   ))}
                 </select>
               </div>
+              <div className="row wrap" style={{ gap: 12 }}>
+                <label htmlFor="s-tpm" className="col" style={{ flex: "1 1 300px", fontSize: 13, gap: 2 }}>
+                  ลิมิต token ต่อนาทีของ key
+                  <span className="small dim">ตามที่ gateway กำหนดให้ key นี้ (0 = ไม่จำกัด) — แอปจะรอก่อนส่งแทนการโดนปฏิเสธ</span>
+                </label>
+                <input
+                  id="s-tpm"
+                  className="input mono"
+                  inputMode="numeric"
+                  style={{ width: 130 }}
+                  value={tpm}
+                  onChange={(e) => setTpm(e.target.value.replace(/[^0-9]/g, ""))}
+                  onBlur={() => {
+                    const v = Number(tpm || 0);
+                    if (v !== settings.tpmLimit) run(() => settingsApi.setTpm(v, settings.tpmThresholdPct ?? 90), "บันทึกแล้ว").then((s) => s && setSettings(s));
+                  }}
+                />
+              </div>
+              <div className="row wrap" style={{ gap: 12 }}>
+                <label htmlFor="s-pct" className="col" style={{ flex: "1 1 300px", fontSize: 13, gap: 2 }}>
+                  เริ่มรอเมื่อใช้ถึง
+                  <span className="small dim">ของลิมิตต่อนาที (เผื่อที่ให้แอปอื่นที่ใช้ key เดียวกัน)</span>
+                </label>
+                <select id="s-pct" className="select" style={{ width: "auto", minHeight: 38 }} value={settings.tpmThresholdPct ?? 90} onChange={(e) => run(() => settingsApi.setTpm(settings.tpmLimit ?? 50_000, Number(e.target.value))).then((s) => s && setSettings(s))}>
+                  {PCTS.map((p) => (
+                    <option key={p} value={p}>
+                      {p}%
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <details
+                onToggle={(e) => {
+                  if ((e.currentTarget as HTMLDetailsElement).open) settingsApi.llmLog(100).then(setLlmLog).catch(() => {});
+                }}
+              >
+                <summary className="small" style={{ cursor: "pointer" }}>
+                  บันทึกคำขอไปยังโมเดล (100 รายการล่าสุด)
+                </summary>
+                {llmLog && (
+                  <div className="col" style={{ gap: 6, marginTop: 8 }}>
+                    <span className="small dim">ใช้ไปใน 1 นาทีล่าสุด: {n(llmLog.lastMinute)} token</span>
+                    <div style={{ overflowX: "auto" }}>
+                      <table className="md-table">
+                        <thead>
+                          <tr>
+                            <th>เวลา</th>
+                            <th>ประเภท</th>
+                            <th>ประมาณ</th>
+                            <th>ใช้จริง (เข้า/ออก)</th>
+                            <th>รอ</th>
+                            <th>429</th>
+                            <th>ผล</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {llmLog.rows.map((r, i) => (
+                            <tr key={i}>
+                              <td className="mono">{new Date(r.ts).toLocaleTimeString("th-TH")}</td>
+                              <td>{r.kind}</td>
+                              <td className="mono">{n(r.estTokens)}</td>
+                              <td className="mono">{r.promptTokens != null ? `${n(r.promptTokens)} / ${n(r.completionTokens ?? 0)}` : "—"}</td>
+                              <td className="mono">{r.waitMs ? `${(r.waitMs / 1000).toFixed(1)} วิ` : "—"}</td>
+                              <td className="mono">{r.n429 || "—"}</td>
+                              <td title={r.error ?? ""}>{r.ok ? "สำเร็จ" : "ไม่สำเร็จ"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </details>
             </section>
 
             <section className="section" ref={sec("security")}>

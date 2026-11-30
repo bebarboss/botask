@@ -373,7 +373,7 @@ pub async fn draft_routine_from_chat(app: AppHandle, chat_id: String) -> AppResu
         max_tokens: Some(1200),
         temperature: Some(0.2),
     };
-    let r = gw.complete(&req).await?;
+    let r = crate::llm::complete_quiet(&app, &crate::llm::CallInfo::new("routine"), &gw, &req).await?;
     let text = r.content.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim().to_string();
     let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({"name": "", "prompt": text}));
     Ok(RoutineDraft {
