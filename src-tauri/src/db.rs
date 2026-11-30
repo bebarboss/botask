@@ -159,6 +159,13 @@ CREATE TABLE IF NOT EXISTS checkpoints (
   updated_at INTEGER NOT NULL
 );
 
+-- summarize_rows: chunk results by hash of (prompt version, model, prompt, data)
+CREATE TABLE IF NOT EXISTS llm_cache (
+  hash       TEXT PRIMARY KEY,
+  result     TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS apps (
   name       TEXT PRIMARY KEY,
   exe        TEXT,
@@ -204,5 +211,6 @@ pub fn purge_old_logs(conn: &Connection) -> AppResult<()> {
     let cutoff = now() - 30 * 24 * 3600 * 1000;
     conn.execute("DELETE FROM tool_logs WHERE ts < ?1", [cutoff])?;
     conn.execute("DELETE FROM llm_logs WHERE ts < ?1", [cutoff])?;
+    conn.execute("DELETE FROM llm_cache WHERE created_at < ?1", [now() - 90 * 24 * 3600 * 1000])?;
     Ok(())
 }

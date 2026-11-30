@@ -2,6 +2,7 @@
 //! Tools are registered in one registry; each bot only sees the groups it has enabled
 //! (and never a tool whose permission is `deny`).
 
+pub mod analyze;
 pub mod browser;
 #[cfg(windows)]
 pub mod desktop;
@@ -222,6 +223,8 @@ pub fn registry() -> Vec<ToolRef> {
         Arc::new(data::ReadColumns),
         Arc::new(data::ReadRows),
         Arc::new(data::ReadPages),
+        Arc::new(analyze::TableQuery),
+        Arc::new(analyze::SummarizeRows),
         Arc::new(fs::List),
         Arc::new(fs::Write),
         Arc::new(fs::Edit),

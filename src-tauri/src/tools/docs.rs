@@ -51,6 +51,39 @@ fn rows_of(v: Option<&Value>) -> Vec<Vec<Value>> {
         .unwrap_or_default()
 }
 
+/// `rows_from`: take headers + rows from a CSV/Excel file (e.g. `summarize_rows` output) so the
+/// model doesn't have to repeat every row in its answer. Optional `columns` picks and orders.
+/// (headers, rows)
+type FileRows = (Vec<String>, Vec<Vec<Value>>);
+
+fn rows_from_file(ctx: &ToolCtx, spec: &Value, limit: usize) -> AppResult<Option<FileRows>> {
+    let Some(src) = spec.get("rows_from").and_then(Value::as_str).filter(|s| !s.is_empty()) else { return Ok(None) };
+    let path = ctx.resolve_read(src)?;
+    let tables = super::docread::tables(&path)?;
+    let t = super::docread::pick_sheet(&tables, spec.get("from_sheet").and_then(Value::as_str))?;
+    let wanted = strings(spec.get("columns"));
+    let idx: Vec<usize> = if wanted.is_empty() { (0..t.header.len()).collect() } else { super::docread::resolve_columns(t, &wanted)? };
+    let headers = idx.iter().map(|i| t.header[*i].clone()).collect();
+    let rows = t
+        .rows
+        .iter()
+        .take(limit)
+        .map(|r| {
+            idx.iter()
+                .map(|i| {
+                    let s = &r[*i];
+                    // numbers become numbers, but codes with a leading zero stay text
+                    match s.parse::<f64>() {
+                        Ok(n) if !(s.len() > 1 && s.starts_with('0') && !s.starts_with("0.")) && n.is_finite() => json!(n),
+                        _ => Value::String(s.clone()),
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    Ok(Some((headers, rows)))
+}
+
 fn strings(v: Option<&Value>) -> Vec<String> {
     v.and_then(Value::as_array).map(|a| a.iter().map(cell_text).collect()).unwrap_or_default()
 }
@@ -135,7 +168,9 @@ impl Tool for CreateXlsx {
                 "name":{"type":"string"},
                 "headers":{"type":"array","items":{"type":"string"}},
                 "rows":{"type":"array","items":{"type":"array","items":{}}},
-                "freeze_header":{"type":"boolean","description":"ค่าเริ่มต้น true"}},"required":["name","rows"]}}},"required":["path","sheets"]})
+                "rows_from":{"type":"string","description":"เอาหัวตาราง+แถวจากไฟล์ CSV/Excel แทน rows (เช่น ไฟล์ผลของ summarize_rows)"},
+                "columns":{"type":"array","items":{"type":"string"},"description":"ใช้กับ rows_from: เลือกคอลัมน์"},
+                "freeze_header":{"type":"boolean","description":"ค่าเริ่มต้น true"}},"required":["name"]}}},"required":["path","sheets"]})
     }
     fn risk(&self) -> Risk {
         Risk::Write
@@ -167,7 +202,15 @@ impl Tool for CreateXlsx {
                 name = format!("Sheet{}", i + 1);
             }
             ws.set_name(&name).map_err(xe)?;
-            let headers = strings(sh.get("headers"));
+            let from = rows_from_file(ctx, sh, 1_000_000)?;
+            let headers = match &from {
+                Some((h, _)) if strings(sh.get("headers")).is_empty() => h.clone(),
+                _ => strings(sh.get("headers")),
+            };
+            let rows = match from {
+                Some((_, r)) => r,
+                None => rows_of(sh.get("rows")),
+            };
             let mut r0 = 0u32;
             if !headers.is_empty() {
                 for (c, h) in headers.iter().enumerate() {
@@ -178,7 +221,7 @@ impl Tool for CreateXlsx {
                     ws.set_freeze_panes(1, 0).map_err(xe)?;
                 }
             }
-            for (ri, row) in rows_of(sh.get("rows")).iter().enumerate() {
+            for (ri, row) in rows.iter().enumerate() {
                 let r = r0 + ri as u32;
                 for (c, v) in row.iter().enumerate() {
                     let c = c as u16;
@@ -223,7 +266,9 @@ fn doc_schema() -> Value {
             "level":{"type":"integer","description":"หัวข้อระดับ 1-3"},
             "items":{"type":"array","items":{"type":"string"}},
             "headers":{"type":"array","items":{"type":"string"}},
-            "rows":{"type":"array","items":{"type":"array","items":{}}}},"required":["type"]}}},"required":["path","blocks"]})
+            "rows":{"type":"array","items":{"type":"array","items":{}}},
+            "rows_from":{"type":"string","description":"table: เอาแถวจากไฟล์ CSV/Excel (สูงสุด 500 แถว)"},
+            "columns":{"type":"array","items":{"type":"string"}}},"required":["type"]}}},"required":["path","blocks"]})
 }
 
 pub struct CreateDocx;
@@ -297,12 +342,21 @@ impl Tool for CreateDocx {
                     }
                 }
                 "table" => {
-                    let headers = strings(b.get("headers"));
+                    // a Word table from a file stays readable up to a few hundred rows
+                    let from = rows_from_file(ctx, b, 500)?;
+                    let headers = match &from {
+                        Some((h, _)) if strings(b.get("headers")).is_empty() => h.clone(),
+                        _ => strings(b.get("headers")),
+                    };
+                    let body_rows = match from {
+                        Some((_, r)) => r,
+                        None => rows_of(b.get("rows")),
+                    };
                     let mut rows = Vec::new();
                     if !headers.is_empty() {
                         rows.push(TableRow::new(headers.iter().map(|h| TableCell::new().add_paragraph(para(h, 26, true)).shading(Shading::new().fill("E8EEF7"))).collect()));
                     }
-                    for r in rows_of(b.get("rows")) {
+                    for r in body_rows {
                         rows.push(TableRow::new(r.iter().map(|c| TableCell::new().add_paragraph(para(&cell_text(c), 26, false))).collect()));
                     }
                     if !rows.is_empty() {
@@ -422,7 +476,16 @@ impl Tool for CreatePdf {
     }
     async fn execute(&self, ctx: &ToolCtx, args: Value) -> AppResult<ToolOutput> {
         let path = out_path(ctx, &args, "pdf")?;
-        let blocks = args.get("blocks").and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut blocks = args.get("blocks").and_then(Value::as_array).cloned().unwrap_or_default();
+        // tables with rows_from: fill them from the file before rendering
+        for b in blocks.iter_mut() {
+            if let Some((headers, rows)) = rows_from_file(ctx, b, 500)? {
+                if strings(b.get("headers")).is_empty() {
+                    b["headers"] = json!(headers);
+                }
+                b["rows"] = json!(rows);
+            }
+        }
         let body = blocks_to_html(opt_str(&args, "title").as_deref(), &blocks);
         crate::snapshots::before_change(ctx, &path)?;
         crate::pdf::print_html_to_pdf(&ctx.app, PRINT_CSS, &body, &path).await?;
