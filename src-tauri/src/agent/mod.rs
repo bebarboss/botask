@@ -517,7 +517,8 @@ async fn run_task_inner(
         let mut planned = Vec::new();
         for call in res.tool_calls {
             let tool = by_name.get(call.name.as_str()).cloned();
-            let (args, parse_error) = match serde_json::from_str::<Value>(&call.arguments) {
+            let raw = if call.arguments.trim().is_empty() { "{}" } else { call.arguments.as_str() };
+            let (args, parse_error) = match serde_json::from_str::<Value>(raw) {
                 Ok(v) if v.is_object() => (v, None),
                 Ok(_) => (json!({}), Some("arguments ต้องเป็น JSON object".to_string())),
                 Err(_) if cut => (
@@ -732,20 +733,47 @@ fn build_messages(app: &AppHandle, chat: &chats::Chat, bot: &Bot, members: &[Bot
                     if !images.is_empty() {
                         text.push_str(&format!("\n\n(แนบรูป {} รูป แต่โมเดลนี้อ่านรูปไม่ได้)", images.len()));
                     }
+                    if text.trim().is_empty() {
+                        text = "(ข้อความว่าง)".into();
+                    }
                     out.push(json!({"role": "user", "content": text}));
                 }
             }
             "assistant" if mine => {
+                // Upstreams behind LiteLLM reject the whole request (400) for: arguments that are
+                // not valid JSON (cut at max_tokens, or "" for no-arg tools) and empty assistant turns.
+                let calls: Vec<Value> = m
+                    .tool_calls
+                    .as_ref()
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter(|c| c.get("id").and_then(Value::as_str).is_some_and(|s| !s.is_empty()))
+                            .map(|c| {
+                                let mut c = c.clone();
+                                let args = c.pointer("/function/arguments").and_then(Value::as_str).unwrap_or("");
+                                if !serde_json::from_str::<Value>(args).is_ok_and(|v| v.is_object()) {
+                                    c["function"]["arguments"] = json!("{}");
+                                }
+                                c
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if calls.is_empty() && m.content.trim().is_empty() {
+                    continue;
+                }
                 let mut v = json!({"role": "assistant", "content": m.content});
-                if let Some(tc) = &m.tool_calls {
-                    if let Some(a) = tc.as_array() {
-                        for c in a {
-                            if let Some(id) = c.get("id").and_then(Value::as_str) {
-                                open_calls.insert(id.to_string());
-                            }
+                if !calls.is_empty() {
+                    for c in &calls {
+                        if let Some(id) = c.get("id").and_then(Value::as_str) {
+                            open_calls.insert(id.to_string());
                         }
                     }
-                    v["tool_calls"] = tc.clone();
+                    if m.content.trim().is_empty() {
+                        v["content"] = Value::Null;
+                    }
+                    v["tool_calls"] = Value::Array(calls);
                 }
                 out.push(v);
             }
@@ -759,7 +787,8 @@ fn build_messages(app: &AppHandle, chat: &chats::Chat, bot: &Bot, members: &[Bot
                 if let Some(id) = &m.tool_call_id {
                     if open_calls.contains(id) {
                         answered.insert(id.clone());
-                        out.push(json!({"role": "tool", "tool_call_id": id, "content": m.content}));
+                        let content = if m.content.trim().is_empty() { "(ไม่มีผลลัพธ์)" } else { m.content.as_str() };
+                        out.push(json!({"role": "tool", "tool_call_id": id, "content": content}));
                     }
                 }
             }
