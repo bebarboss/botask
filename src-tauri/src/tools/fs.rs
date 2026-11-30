@@ -9,7 +9,7 @@ use std::path::Path;
 const MAX_READ_LINES: usize = 2000;
 const MAX_LINE_CHARS: usize = 2000;
 /// One `read` returns at most this much, so it stays under the 16k tool-output cut.
-const READ_CHUNK_CHARS: usize = 12_000;
+const READ_CHUNK_CHARS: usize = 7_000;
 
 fn read_text(path: &Path) -> AppResult<String> {
     let bytes = std::fs::read(path).map_err(|e| AppError::new("io", format!("อ่านไฟล์ไม่ได้ {}: {e}", path.display())))?;
@@ -44,9 +44,8 @@ impl Tool for Read {
         "read"
     }
     fn description(&self) -> String {
-        "อ่านไฟล์ข้อความหรือเอกสาร (.docx .xlsx .xls .pdf ถูกแปลงเป็นข้อความให้) คืนเนื้อหาพร้อมเลขบรรทัด (รูปแบบ `เลขบรรทัด<TAB>ข้อความ`) \
-         อ่านได้ครั้งละประมาณ 12,000 ตัวอักษร ไฟล์ยาวให้อ่านทีละท่อนด้วย offset (บรรทัดเริ่ม, นับจาก 1) ตามที่ท้ายผลบอก \
-         ไฟล์ CSV จะแนบแถวหัวตารางมาให้ทุกท่อน"
+        "อ่านไฟล์ข้อความ/โค้ด พร้อมเลขบรรทัด (`เลขบรรทัด<TAB>ข้อความ`) ครั้งละไม่เกิน ~7,000 ตัวอักษร ไฟล์ยาวอ่านทีละท่อนด้วย offset ตามที่ท้ายผลบอก \
+         (Excel/CSV/PDF/Word ไม่คืนเนื้อหา — จะได้โครงสร้างแทน ให้ใช้ read_columns / read_rows / read_pages)"
             .into()
     }
     fn schema(&self) -> Value {
@@ -69,10 +68,13 @@ impl Tool for Read {
         if path.is_dir() {
             return Err(AppError::new("is_dir", "path นี้เป็นโฟลเดอร์ — ใช้ list แทน"));
         }
-        let text = match super::extract::document_text(&path) {
-            Some(r) => r?,
-            None => read_text(&path)?,
-        };
+        // documents and tables never come back whole: show the structure and the readers to use
+        if super::docread::kind_of(&path).is_some() {
+            let p = path.clone();
+            let out = tokio::task::spawn_blocking(move || super::docread::inspect(&p)).await.map_err(|e| AppError::new("join", e.to_string()))??;
+            return Ok(ToolOutput::text(format!("(ไฟล์นี้เป็นเอกสาร/ตาราง: read ไม่คืนเนื้อหาทั้งไฟล์ — นี่คือโครงสร้าง)\n\n{out}")));
+        }
+        let text = read_text(&path)?;
         let lines: Vec<&str> = text.lines().collect();
         let total = lines.len();
         let offset = opt_u64(&args, "offset").unwrap_or(1).max(1) as usize;

@@ -5,8 +5,9 @@
 pub mod browser;
 #[cfg(windows)]
 pub mod desktop;
+pub mod data;
+pub mod docread;
 pub mod docs;
-pub mod extract;
 pub mod family;
 pub mod fs;
 pub mod handoff;
@@ -217,6 +218,10 @@ pub fn registry() -> Vec<ToolRef> {
         Arc::new(todo::Todo),
         Arc::new(handoff::Handoff),
         Arc::new(fs::Read),
+        Arc::new(data::InspectFile),
+        Arc::new(data::ReadColumns),
+        Arc::new(data::ReadRows),
+        Arc::new(data::ReadPages),
         Arc::new(fs::List),
         Arc::new(fs::Write),
         Arc::new(fs::Edit),
