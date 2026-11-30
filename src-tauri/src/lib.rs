@@ -19,6 +19,7 @@ mod desktop;
 mod llm;
 mod logs;
 mod notify;
+mod ocr;
 mod pdf;
 mod routines;
 mod settings;
@@ -82,6 +83,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         }
         "quit" => {
             agent::stop_all(app);
+            ocr::stop_blocking();
             app.exit(0);
         }
         _ => {}
@@ -142,6 +144,7 @@ pub fn run() {
                         st.window_visible.store(false, Ordering::SeqCst);
                     } else {
                         agent::stop_all(app);
+                        ocr::stop_blocking();
                         app.exit(0);
                     }
                 }
@@ -161,6 +164,13 @@ pub fn run() {
             cmd_setup::test_gateway,
             cmd_setup::finish_setup,
             cmd_setup::key_budget,
+            cmd_setup::check_vision,
+            cmd_setup::vision_status,
+            cmd_setup::dismiss_ocr_offer,
+            ocr::ocr_status,
+            ocr::ocr_download,
+            ocr::ocr_cancel_download,
+            ocr::ocr_remove,
             bots::bot_templates,
             bots::list_bots,
             bots::get_bot,

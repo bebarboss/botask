@@ -166,6 +166,13 @@ CREATE TABLE IF NOT EXISTS llm_cache (
   created_at INTEGER NOT NULL
 );
 
+-- on-device OCR results by SHA-256 of the image
+CREATE TABLE IF NOT EXISTS ocr_cache (
+  hash       TEXT PRIMARY KEY,
+  text       TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS apps (
   name       TEXT PRIMARY KEY,
   exe        TEXT,

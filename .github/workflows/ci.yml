@@ -16,5 +16,8 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with: { workspaces: ". -> target" }
       - run: npm ci
+      - name: Fetch llama.cpp runtime (OCR sidecar, pinned + SHA-256)
+        shell: pwsh
+        run: ./scripts/fetch-llama.ps1
       - run: npm run build
       - run: cargo clippy --workspace -- -D warnings

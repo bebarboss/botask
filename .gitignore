@@ -6,3 +6,6 @@ src-tauri/gen/
 .env
 *.key
 .playwright-mcp/
+
+# llama.cpp runtime for on-device OCR: fetched by scripts/fetch-llama.ps1
+src-tauri/binaries/

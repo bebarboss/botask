@@ -4,6 +4,13 @@
 use super::docread;
 use super::*;
 
+/// OCR on CPU takes a while per page: at most this many scanned pages per read_pages call.
+const OCR_PAGES_PER_CALL: usize = 3;
+
+fn is_image(p: &std::path::Path) -> bool {
+    p.extension().is_some_and(|e| ["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"].contains(&e.to_string_lossy().to_lowercase().as_str()))
+}
+
 fn path_arg(ctx: &ToolCtx, args: &Value) -> AppResult<std::path::PathBuf> {
     let p = ctx.resolve_read(&arg_str(args, "path")?)?;
     if p.is_dir() {
@@ -172,11 +179,92 @@ impl Tool for ReadPages {
         let p = path_arg(ctx, &args)?;
         let from = opt_u64(&args, "from").unwrap_or(1) as usize;
         let to = opt_u64(&args, "to").map(|t| t as usize).unwrap_or(from);
-        tokio::task::spawn_blocking(move || {
-            let paged = docread::pages(&p)?;
-            Ok(ToolOutput::text(docread::read_pages(&paged, from, to)))
-        })
-        .await
-        .map_err(|e| AppError::new("join", e.to_string()))?
+        // an image file is one page: its text comes from OCR on this machine
+        if is_image(&p) {
+            if !crate::ocr::installed(&ctx.app) {
+                return Err(AppError::new("ocr_missing", "ไฟล์นี้เป็นรูปภาพ — ต้องติดตั้ง Typhoon OCR (ตั้งค่า › การอ่านรูปภาพ) ถึงจะอ่านข้อความได้".to_string() + if ctx.vision { " หรือใช้ view_page ให้โมเดลดูรูป" } else { "" }));
+            }
+            let bytes = std::fs::read(&p)?;
+            let text = crate::ocr::ocr_image(&ctx.app, bytes, &ctx.cancel).await?;
+            let paged = docread::Paged { pages: vec![text], page_source: "รูปภาพ (OCR บนเครื่อง)", ..Default::default() };
+            return Ok(ToolOutput::text(docread::read_pages(&paged, 1, 1)));
+        }
+        let path = p.clone();
+        let paged = tokio::task::spawn_blocking(move || docread::pages(&path)).await.map_err(|e| AppError::new("join", e.to_string()))??;
+        let mut paged = (*paged).clone();
+        // scanned PDF pages (no text layer): OCR the requested ones, a few per call
+        let is_pdf = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+        let empty: Vec<usize> = (from.max(1)..=to.max(from).min(paged.pages.len())).filter(|n| paged.pages[n - 1].trim().chars().count() < 20).collect();
+        let mut note = String::new();
+        if is_pdf && !empty.is_empty() {
+            if crate::ocr::installed(&ctx.app) {
+                for n in empty.iter().take(OCR_PAGES_PER_CALL) {
+                    let (path, page) = (p.clone(), *n);
+                    let png = tokio::task::spawn_blocking(move || crate::ocr::render_pdf_page(&path, page)).await.map_err(|e| AppError::new("join", e.to_string()))??;
+                    let text = crate::ocr::ocr_image(&ctx.app, png, &ctx.cancel).await?;
+                    paged.pages[n - 1] = format!("(OCR บนเครื่อง)
+{text}");
+                }
+                if empty.len() > OCR_PAGES_PER_CALL {
+                    note = format!("
+(หน้าที่เป็นภาพสแกน OCR ได้ครั้งละ {OCR_PAGES_PER_CALL} หน้า — อ่านช่วงถัดไปแยกอีกครั้ง)");
+                }
+            } else {
+                note = format!(
+                    "
+(หน้า {} ไม่มีข้อความ น่าจะเป็นภาพสแกน — ติดตั้ง Typhoon OCR ที่ ตั้งค่า › การอ่านรูปภาพ เพื่ออ่านหน้าเหล่านี้{})",
+                    empty.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", "),
+                    if ctx.vision { " หรือใช้ view_page ให้โมเดลดูทีละหน้า" } else { "" }
+                );
+            }
+        }
+        Ok(ToolOutput::text(docread::read_pages(&paged, from, to) + &note))
+    }
+}
+
+// ---------------------------------------------------------------- view_page (vision models only)
+
+pub struct ViewPage;
+
+#[async_trait]
+impl Tool for ViewPage {
+    fn name(&self) -> &'static str {
+        "view_page"
+    }
+    fn description(&self) -> String {
+        "ส่งภาพของหน้า PDF หนึ่งหน้า หรือไฟล์รูป ให้โมเดลดู — ใช้เฉพาะเมื่อต้องเห็นภาพจริง (แผนภาพ ลายมือ หน้าที่ OCR อ่านไม่ได้) ปกติให้อ่านข้อความด้วย read_pages ก่อน".into()
+    }
+    fn schema(&self) -> Value {
+        json!({"type":"object","properties":{"path":{"type":"string"},"page":{"type":"integer","description":"หน้า PDF (นับจาก 1) ไม่ต้องใส่สำหรับไฟล์รูป"}},"required":["path"]})
+    }
+    fn risk(&self) -> Risk {
+        Risk::Read
+    }
+    fn group(&self) -> Group {
+        Group::Files
+    }
+    /// only for models that accept images
+    fn available(&self, ctx: &ToolCtx) -> bool {
+        ctx.vision
+    }
+    fn title(&self, args: &Value) -> String {
+        format!("ดูภาพหน้า {} ของ {}", opt_u64(args, "page").unwrap_or(1), opt_str(args, "path").unwrap_or_default())
+    }
+    async fn execute(&self, ctx: &ToolCtx, args: Value) -> AppResult<ToolOutput> {
+        let p = path_arg(ctx, &args)?;
+        let page = opt_u64(&args, "page").unwrap_or(1).max(1) as usize;
+        let bytes = if is_image(&p) {
+            std::fs::read(&p)?
+        } else if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {
+            let path = p.clone();
+            tokio::task::spawn_blocking(move || crate::ocr::render_pdf_page(&path, page)).await.map_err(|e| AppError::new("join", e.to_string()))??
+        } else {
+            return Err(AppError::new("bad_args", "view_page ใช้กับ PDF หรือไฟล์รูป"));
+        };
+        // keep the image modest: the gateway charges by image size
+        let png = tokio::task::spawn_blocking(move || crate::ocr::fit_image(&bytes, 1600)).await.map_err(|e| AppError::new("join", e.to_string()))??;
+        use base64::Engine;
+        let url = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&png));
+        Ok(ToolOutput { text: format!("ส่งภาพหน้า {page} ให้ดูแล้ว (ข้อความถัดไป)"), image: Some(url), ..Default::default() })
     }
 }

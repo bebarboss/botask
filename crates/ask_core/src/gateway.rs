@@ -393,24 +393,68 @@ impl Gateway {
         Ok(r.tool_calls.iter().any(|c| c.name == "get_time"))
     }
 
-    /// Setup test: can the model read an image? Sends a 16×16 red PNG.
+    /// Setup test: can the model read an image? (`vision_probe` + `vision_verdict`)
     pub async fn test_vision(&self, model: &str) -> AppResult<bool> {
-        const RED_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGElEQVR4nGP4z8BAEiJN9aiGUQ0MQ0kDAJD5/wGaM2eTAAAAAElFTkSuQmCC";
-        let req = ChatRequest {
-            model: model.into(),
-            messages: vec![json!({"role":"user","content":[
-                {"type":"text","text":"What colour is this image? Answer with one English word."},
-                {"type":"image_url","image_url":{"url": format!("data:image/png;base64,{RED_PNG}")}}
-            ]})],
-            tools: vec![],
-            max_tokens: Some(20),
-            temperature: Some(0.0),
-        };
-        match self.complete(&req).await {
-            Ok(r) => Ok(r.content.to_ascii_lowercase().contains("red")),
-            Err(e) if e.code == "http_400" || e.code == "http_other" => Ok(false),
-            Err(e) => Err(e),
-        }
+        vision_verdict(self.complete(&vision_probe(model)).await).map(|(ok, _)| ok)
+    }
+}
+
+/// Vision probe: an 8×8 red PNG and `max_tokens: 1`. The model "supports vision" when the
+/// gateway accepts the image and answers at all; any refusal means it doesn't.
+pub const VISION_PROBE_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR42mO4o6GBFTEMLQkAe3tLAYZNzu4AAAAASUVORK5CYII=";
+
+pub fn vision_probe(model: &str) -> ChatRequest {
+    ChatRequest {
+        model: model.into(),
+        messages: vec![json!({"role":"user","content":[
+            {"type":"text","text":"What colour is this image?"},
+            {"type":"image_url","image_url":{"url": format!("data:image/png;base64,{VISION_PROBE_PNG}")}}
+        ]})],
+        tools: vec![],
+        max_tokens: Some(1),
+        temperature: Some(0.0),
+    }
+}
+
+/// Supported when the request succeeded; not supported on any gateway/model error. Errors
+/// that say nothing about the model (no key, gateway down, rate limit, cancelled) are passed on
+/// so the caller can report them instead of caching a wrong "no".
+pub fn vision_verdict(res: AppResult<ChatResult>) -> AppResult<(bool, String)> {
+    match res {
+        Ok(_) => Ok((true, String::new())),
+        Err(e) if matches!(e.code.as_str(), "http_401" | "unreachable" | "http_timeout" | "http_5xx" | "stream_broken" | "http_429" | "quota_exhausted" | "cancelled" | "no_key") => Err(e),
+        Err(e) => Ok((false, e.message)),
+    }
+}
+
+#[cfg(test)]
+mod vision_tests {
+    use super::*;
+
+    #[test]
+    fn probe_is_a_valid_8x8_png_and_one_token() {
+        use base64::Engine as _;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(VISION_PROBE_PNG).unwrap();
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(&bytes[12..16], b"IHDR");
+        assert_eq!(u32::from_be_bytes(bytes[16..20].try_into().unwrap()), 8);
+        assert_eq!(u32::from_be_bytes(bytes[20..24].try_into().unwrap()), 8);
+        let req = vision_probe("m");
+        assert_eq!(req.max_tokens, Some(1));
+        assert!(req.messages[0]["content"][1]["image_url"]["url"].as_str().unwrap().starts_with("data:image/png;base64,"));
+    }
+
+    #[test]
+    fn verdicts() {
+        assert!(vision_verdict(Ok(ChatResult::default())).unwrap().0);
+        let bad = AppError::from_status(400, r#"{"error":{"message":"image input is not supported"}}"#);
+        let (ok, why) = vision_verdict(Err(bad)).unwrap();
+        assert!(!ok && why.contains("not supported"));
+        assert!(!vision_verdict(Err(AppError::from_status(404, "no model"))).unwrap().0);
+        // these say nothing about the model: don't cache them
+        assert!(vision_verdict(Err(AppError::from_status(401, ""))).is_err());
+        assert!(vision_verdict(Err(AppError::from_status(503, ""))).is_err());
+        assert!(vision_verdict(Err(AppError::from_status(429, ""))).is_err());
     }
 }
 

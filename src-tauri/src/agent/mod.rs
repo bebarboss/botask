@@ -436,6 +436,10 @@ async fn run_task_inner(
     let mut calib: f64 = 1.0;
     let mut cp = Checkpoint { task_id: task_id.into(), chat_id: chat_id.into(), bot_id: bot_id.into(), state: "running".into(), ..Default::default() };
     let call = crate::llm::CallInfo::task("agent", task_id, chat_id);
+    // images the user attached: read them on this machine first (Typhoon OCR, if installed)
+    ocr_attachments(app, chat_id, task_id, bot_id, cancel).await?;
+    // can change mid-task: an image refused by the gateway switches this task to OCR text
+    let mut vision = minfo.vision;
     let max_rounds = settings.max_rounds.clamp(5, MAX_STEPS);
     let mut errors = ErrorTracker::default();
     for round in 0..max_rounds {
@@ -444,11 +448,11 @@ async fn run_task_inner(
         }
         // only the tool groups this task uses (load_tools adds more)
         let specs = if minfo.tool_calling { tools::select::specs_for(&tool_list, &active_groups.lock(), &bot.tools) } else { vec![] };
-        let mut messages = build_messages(app, &chat, &bot, &members, &sys, minfo.vision)?;
+        let mut messages = build_messages(app, &chat, &bot, &members, &sys, vision)?;
         let spec_est = est_value(&Value::Array(specs.clone()));
         let mut raw_est = est_messages(&messages) + spec_est;
         if raw_est as f64 * calib > COMPACT_AT * cw as f64 && compact(app, &gw, &model_id, chat_id, task_id, cw, KEEP_SHARE, calib, cancel).await? {
-            messages = build_messages(app, &chat, &bot, &members, &sys, minfo.vision)?;
+            messages = build_messages(app, &chat, &bot, &members, &sys, vision)?;
             raw_est = est_messages(&messages) + spec_est;
         }
         let est = (raw_est as f64 * calib) as u64;
@@ -490,6 +494,14 @@ async fn run_task_inner(
         let mut on_wait = quota_waiter(app, chat_id, task_id, bot_id, cp.clone());
         let res = match crate::llm::stream(app, &call, &gw, &req, &mut on_event, &mut on_status, &mut on_wait, cancel).await {
             Ok(r) => r,
+            // the model refused an image: remember it, continue with OCR text instead
+            Err(e) if e.status == Some(400) && vision && has_images(&req.messages) => {
+                vision = false;
+                let msg = e.message.clone();
+                let _ = st.update_settings(|s| s.set_vision(&model_id, false, &format!("error ระหว่างใช้งาน: {msg}")));
+                emit_ev(app, chat_id, task_id, bot_id, EventKind::TextReset);
+                continue;
+            }
             // LiteLLM often hides the upstream reason ("failed with the error above"). The usual
             // cause is a history over the model's real limit: compact hard and retry once.
             Err(e) if e.status == Some(400) && !retried_400 => {
@@ -734,7 +746,7 @@ async fn run_task_inner(
             let body = prompt::wrap_data(&format!("ผลของเครื่องมือ {}", p.call.name), &truncate_output(&text));
             store_tool_result(app, chat_id, task_id, bot_id, &p.call, &body, meta)?;
             if let Some(img) = image {
-                if minfo.vision {
+                if vision {
                     let m = json!({"image": img});
                     chats::add_message(
                         &st.db.lock(),
@@ -760,6 +772,58 @@ async fn run_task_inner(
         let _ = started;
     }
     Err(AppError::new("max_steps", format!("หยุดงาน: ครบ {max_rounds} รอบแล้ว (ปรับได้ที่ ตั้งค่า › การใช้ token) — กด \"ทำต่อ\" เพื่อทำต่อจากจุดนี้")))
+}
+
+fn has_images(msgs: &[Value]) -> bool {
+    msgs.iter().any(|m| m.get("content").and_then(Value::as_array).is_some_and(|parts| parts.iter().any(|p| p.get("type").and_then(Value::as_str) == Some("image_url"))))
+}
+
+/// No OCR text for an image, or too little to stand in for the picture.
+fn ocr_too_short(t: Option<&String>) -> bool {
+    t.map_or(true, |t| t.trim().chars().count() < 40)
+}
+
+/// OCR text of every image attached in this chat, done once and kept in the message's meta
+/// (`imageText`, one entry per image). Skipped when Typhoon OCR isn't installed.
+async fn ocr_attachments(app: &AppHandle, chat_id: &str, task_id: &str, bot_id: &str, cancel: &CancellationToken) -> AppResult<()> {
+    if !crate::ocr::installed(app) {
+        return Ok(());
+    }
+    let st = state(app);
+    let pending: Vec<(i64, Value)> = chats::messages(&st.db.lock(), chat_id)?
+        .into_iter()
+        .filter(|m| m.role == "user")
+        .filter_map(|m| {
+            let meta = m.meta?;
+            let has = meta.get("images").and_then(Value::as_array).is_some_and(|a| !a.is_empty());
+            (has && meta.get("imageText").is_none()).then_some((m.id, meta))
+        })
+        .collect();
+    for (id, mut meta) in pending {
+        let images: Vec<String> = meta["images"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        let call_id = format!("ocr-{id}");
+        emit_ev(app, chat_id, task_id, bot_id, EventKind::StepStarted { call_id: call_id.clone(), tool: "ocr".into(), title: format!("อ่านข้อความจากรูปที่แนบ {} รูป (OCR บนเครื่อง)", images.len()) });
+        let t0 = Instant::now();
+        let mut texts = Vec::new();
+        let mut ok = true;
+        for url in images {
+            use base64::Engine;
+            let bytes = url.split_once(',').and_then(|(_, b)| base64::engine::general_purpose::STANDARD.decode(b).ok()).unwrap_or_default();
+            match crate::ocr::ocr_image(app, bytes, cancel).await {
+                Ok(t) => texts.push(t),
+                Err(e) if e.code == "cancelled" => return Err(e),
+                Err(e) => {
+                    ok = false;
+                    log::warn!("ocr failed: {}", e.message);
+                    texts.push(String::new());
+                }
+            }
+        }
+        meta["imageText"] = json!(texts);
+        st.db.lock().execute("UPDATE messages SET meta=?2 WHERE id=?1", rusqlite::params![id, meta.to_string()])?;
+        emit_ev(app, chat_id, task_id, bot_id, EventKind::StepFinished { call_id, tool: "ocr".into(), ok, summary: String::new(), ms: t0.elapsed().as_millis() as u64 });
+    }
+    Ok(())
 }
 
 /// The `on_wait` callback of an agent round: tells the UI (event only — nothing goes into the
@@ -921,13 +985,25 @@ fn build_messages(app: &AppHandle, chat: &chats::Chat, bot: &Bot, members: &[Bot
                     }
                 }
                 let images: Vec<String> = meta.get("images").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
-                if vision && !images.is_empty() {
+                // OCR first: the text of each image goes to the model as data
+                let ocr: Vec<String> = meta.get("imageText").and_then(Value::as_array).map(|a| a.iter().map(|x| x.as_str().unwrap_or("").to_string()).collect()).unwrap_or_default();
+                for (i, t) in ocr.iter().enumerate().filter(|(_, t)| !t.trim().is_empty()) {
+                    text.push_str("\n\n");
+                    text.push_str(&prompt::wrap_data(&format!("ข้อความจากรูปที่แนบ {} (OCR บนเครื่อง)", i + 1), t));
+                }
+                // the image itself only where OCR found (almost) nothing, and only to a model that reads images
+                let needed: Vec<&String> = images.iter().enumerate().filter(|(i, _)| ocr_too_short(ocr.get(*i))).map(|(_, u)| u).collect();
+                if vision && !needed.is_empty() {
                     let mut parts = vec![json!({"type": "text", "text": text})];
-                    parts.extend(images.iter().map(|u| json!({"type": "image_url", "image_url": {"url": u}})));
+                    parts.extend(needed.iter().map(|u| json!({"type": "image_url", "image_url": {"url": u}})));
                     out.push(json!({"role": "user", "content": parts}));
                 } else {
-                    if !images.is_empty() {
-                        text.push_str(&format!("\n\n(แนบรูป {} รูป แต่โมเดลนี้อ่านรูปไม่ได้)", images.len()));
+                    if !needed.is_empty() {
+                        text.push_str(&format!(
+                            "\n\n(แนบรูป {} รูป แต่โมเดลนี้อ่านรูปไม่ได้{})",
+                            needed.len(),
+                            if ocr.is_empty() { " และยังไม่ได้ติดตั้ง Typhoon OCR (ตั้งค่า › การอ่านรูปภาพ)" } else { " และ OCR ไม่พบข้อความในรูป" }
+                        ));
                     }
                     if text.trim().is_empty() {
                         text = "(ข้อความว่าง)".into();

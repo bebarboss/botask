@@ -228,6 +228,7 @@ pub fn registry() -> Vec<ToolRef> {
         Arc::new(data::ReadColumns),
         Arc::new(data::ReadRows),
         Arc::new(data::ReadPages),
+        Arc::new(data::ViewPage),
         Arc::new(analyze::TableQuery),
         Arc::new(analyze::SummarizeRows),
         Arc::new(fs::List),

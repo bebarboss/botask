@@ -199,6 +199,20 @@ export type Checkpoint = {
   updatedAt: number;
 };
 
+export type OcrStatus = { installed: boolean; runnerFound: boolean; sizeBytes: number; model: string; downloading: boolean };
+export type VisionRow = { id: string; ok: boolean; detail: string; checkedAt: number };
+export type VisionReport = { models: VisionRow[]; none: boolean; ocrInstalled: boolean; ocrOfferDismissed: boolean };
+
+export const ocrApi = {
+  status: () => invoke<OcrStatus>("ocr_status"),
+  download: () => invoke<OcrStatus>("ocr_download"),
+  cancel: () => invoke<void>("ocr_cancel_download"),
+  remove: () => invoke<OcrStatus>("ocr_remove"),
+  visionStatus: () => invoke<VisionReport>("vision_status"),
+  checkVision: () => invoke<VisionReport>("check_vision"),
+  dismissOffer: () => invoke<void>("dismiss_ocr_offer"),
+};
+
 export type LlmLogRow = {
   ts: number;
   kind: string;

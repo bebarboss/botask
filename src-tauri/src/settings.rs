@@ -17,6 +17,16 @@ pub fn credentials() -> ask_core::credentials::Credentials {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
+pub struct VisionCheck {
+    pub ok: bool,
+    /// unix ms
+    pub checked_at: i64,
+    /// why not (the gateway's error), or "error ระหว่างใช้งาน"
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
 pub struct WebSite {
     pub name: String,
     pub domains: Vec<String>,
@@ -46,6 +56,10 @@ pub struct Settings {
     pub tpm_threshold_pct: u8,
     /// agent rounds (model calls) per task before it stops with a checkpoint
     pub max_rounds: usize,
+    /// per model: does it accept an image? (tested with an 8×8 PNG; cleared when the key changes)
+    pub vision_checks: BTreeMap<String, VisionCheck>,
+    /// "ไว้ทีหลัง" on the Typhoon OCR offer
+    pub ocr_offer_dismissed: bool,
     /// settings format revision, for one-time migrations of changed defaults
     #[serde(default)]
     pub settings_rev: u32,
@@ -84,6 +98,8 @@ impl Default for Settings {
             tpm_limit: 50_000,
             tpm_threshold_pct: 90,
             max_rounds: 40,
+            vision_checks: BTreeMap::new(),
+            ocr_offer_dismissed: false,
             settings_rev: SETTINGS_REV,
             allowed_folders: docs.into_iter().collect(),
             deny_list: vec![
@@ -135,12 +151,28 @@ impl Settings {
     }
 
     pub fn model_info(&self, id: &str) -> ModelInfo {
-        self.models.iter().find(|m| m.id == id).cloned().unwrap_or_else(|| {
+        let mut m = self.models.iter().find(|m| m.id == id).cloned().unwrap_or_else(|| {
             let mut m = ModelInfo::named(id);
             m.vision = self.vision;
             m.tool_calling = self.tool_calling;
             m
-        })
+        });
+        // a tested answer wins over what VS Code's file or the defaults claim
+        if let Some(c) = self.vision_checks.get(id) {
+            m.vision = c.ok;
+        }
+        m
+    }
+
+    /// Record a vision result for a model (test or a failure during use).
+    pub fn set_vision(&mut self, id: &str, ok: bool, detail: &str) {
+        self.vision_checks.insert(id.to_string(), VisionCheck { ok, checked_at: crate::db::now(), detail: detail.to_string() });
+        if let Some(m) = self.models.iter_mut().find(|m| m.id == id) {
+            m.vision = ok;
+        }
+        if self.default_model == id {
+            self.vision = ok;
+        }
     }
 }
 

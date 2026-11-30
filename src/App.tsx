@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { api, Settings } from "./lib/api";
+import { listen } from "@tauri-apps/api/event";
+import { api, ocrApi, OcrStatus, Settings } from "./lib/api";
+import { OcrOffer } from "./components/OcrOffer";
 import { AppProvider, useApp } from "./lib/store";
 import Setup from "./pages/Setup";
 import { Sidebar } from "./components/Sidebar";
@@ -70,6 +72,36 @@ function Shell() {
         {page}
       </div>
       {newBotOpen && <NewBotDialog />}
+      <OcrOfferWatch />
     </div>
+  );
+}
+
+/** After a vision check (key test, new key, "ตรวจใหม่"): no model reads images → offer the
+ *  on-device OCR model once, unless it is installed or the user chose "ไว้ทีหลัง". */
+function OcrOfferWatch() {
+  const [offer, setOffer] = useState<OcrStatus | null>(null);
+  useEffect(() => {
+    const check = async () => {
+      const [v, o] = await Promise.all([ocrApi.visionStatus(), ocrApi.status()]);
+      if (v.none && !o.installed && !v.ocrOfferDismissed) setOffer(o);
+    };
+    const u = listen<{ finished: boolean }>("vision-check", (e) => {
+      if (e.payload.finished) check().catch(() => {});
+    });
+    return () => {
+      u.then((f) => f());
+    };
+  }, []);
+  if (!offer) return null;
+  return (
+    <OcrOffer
+      status={offer}
+      onChange={setOffer}
+      onClose={() => {
+        if (!offer.installed) ocrApi.dismissOffer().catch(() => {});
+        setOffer(null);
+      }}
+    />
   );
 }

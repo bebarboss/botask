@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { Check, CircleAlert, Loader2, X } from "lucide-react";
-import { api, chatApi, errMsg, KeyInfo, KeyStatus, LlmLogRow, LogRow, settingsApi, TestReport, UpdateInfo, UsageStats } from "../lib/api";
+import { api, chatApi, errMsg, KeyInfo, KeyStatus, LlmLogRow, LogRow, ocrApi, OcrStatus, settingsApi, TestReport, UpdateInfo, UsageStats, VisionReport } from "../lib/api";
+import { OcrDownload } from "../components/OcrOffer";
 import { useApp } from "../lib/store";
 
 const SECTIONS: [string, string][] = [
   ["gateway", "Gateway และโมเดล"],
   ["usage", "การใช้ token"],
+  ["vision", "การอ่านรูปภาพ"],
   ["security", "ความปลอดภัย"],
   ["startup", "การเริ่มต้นและ tray"],
   ["about", "เกี่ยวกับ"],
@@ -345,6 +347,11 @@ export default function SettingsPage({ section }: { section?: string }) {
               </details>
             </section>
 
+            <section className="section" ref={sec("vision")}>
+              <h2>การอ่านรูปภาพ</h2>
+              <VisionSection />
+            </section>
+
             <section className="section" ref={sec("security")}>
               <h2>ความปลอดภัย</h2>
               <div className="col" style={{ gap: 8 }}>
@@ -491,6 +498,95 @@ export default function SettingsPage({ section }: { section?: string }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Which gateway models read images (8×8 test image, cached) + the on-device OCR model. */
+function VisionSection() {
+  const { toast } = useApp();
+  const [report, setReport] = useState<VisionReport | null>(null);
+  const [ocr, setOcr] = useState<OcrStatus | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number; model: string } | null>(null);
+  useEffect(() => {
+    ocrApi.visionStatus().then(setReport).catch(() => {});
+    ocrApi.status().then(setOcr).catch(() => {});
+    const u = listen<{ done: number; total: number; model: string; finished: boolean }>("vision-check", (e) => {
+      if (e.payload.finished) {
+        setProgress(null);
+        ocrApi.visionStatus().then(setReport).catch(() => {});
+      } else setProgress(e.payload);
+    });
+    return () => {
+      u.then((f) => f());
+    };
+  }, []);
+  const recheck = () =>
+    ocrApi
+      .checkVision()
+      .then(setReport)
+      .catch((e) => {
+        setProgress(null);
+        toast(errMsg(e));
+      });
+  return (
+    <div className="col" style={{ gap: 12 }}>
+      <div className="row wrap" style={{ gap: 12, justifyContent: "space-between" }}>
+        <span className="small dim" style={{ flex: "1 1 300px" }}>
+          ทดสอบแต่ละโมเดลด้วยรูปเล็ก 8×8 จุด (ใช้ 1 token) ผลเก็บไว้ ตรวจใหม่อัตโนมัติเมื่อเปลี่ยน key
+        </span>
+        <button className="btn sm" onClick={recheck} disabled={!!progress}>
+          {progress ? `กำลังตรวจ ${progress.done + 1}/${progress.total}…` : "ตรวจใหม่"}
+        </button>
+      </div>
+      {report && report.models.length > 0 ? (
+        <div style={{ overflowX: "auto" }}>
+          <table className="md-table">
+            <thead>
+              <tr>
+                <th>โมเดล</th>
+                <th>อ่านรูป</th>
+                <th>หมายเหตุ</th>
+              </tr>
+            </thead>
+            <tbody>
+              {report.models.map((m) => (
+                <tr key={m.id}>
+                  <td className="mono">{m.id}</td>
+                  <td>{m.ok ? <Check size={15} color="#3DD68C" aria-label="อ่านรูปได้" /> : <X size={15} color="#FFB4B4" aria-label="อ่านรูปไม่ได้" />}</td>
+                  <td className="small dim" style={{ overflowWrap: "anywhere" }}>
+                    {m.detail || (m.ok ? "รองรับ" : "")}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <span className="small dim">ยังไม่ได้ตรวจ — กด "ตรวจใหม่" หรือ "ทดสอบการเชื่อมต่อ" ในหมวด Gateway</span>
+      )}
+      <div className="card" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+        <span style={{ fontWeight: 500 }}>Typhoon OCR บนเครื่อง</span>
+        <span className="small dim" style={{ lineHeight: 1.6 }}>
+          อ่านข้อความจากรูปและ PDF ที่เป็นภาพสแกน ทำงานบนเครื่องนี้ เอกสารไม่ออกนอกเครื่อง บอทใช้ OCR ก่อนเสมอ และส่งรูปให้โมเดลเฉพาะหน้าที่จำเป็นเมื่อโมเดลอ่านรูปได้
+        </span>
+        {ocr && !ocr.runnerFound && <span className="small" style={{ color: "#FFB4B4" }}>ไม่พบตัวรัน OCR ที่มากับแอป — ติดตั้งแอปใหม่</span>}
+        {ocr && <OcrDownload status={ocr} onChange={setOcr} />}
+        {ocr?.installed && (
+          <button
+            className="btn sm quiet"
+            style={{ alignSelf: "flex-start" }}
+            onClick={() =>
+              ocrApi
+                .remove()
+                .then(setOcr)
+                .catch((e) => toast(errMsg(e)))
+            }
+          >
+            ลบโมเดลออกจากเครื่อง
+          </button>
+        )}
+      </div>
     </div>
   );
 }

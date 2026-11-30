@@ -33,9 +33,15 @@ pub fn set_gateway_url(app: AppHandle, url: String) -> AppResult<Settings> {
 }
 
 /// The key goes straight to Credential Manager; only the last 4 chars come back.
+/// A new key may reach other models: the cached vision results are cleared and re-checked.
 #[tauri::command]
-pub fn set_key(key: String) -> AppResult<KeyStatus> {
+pub fn set_key(app: AppHandle, key: String) -> AppResult<KeyStatus> {
     credentials().set(&key)?;
+    state(&app).update_settings(|s| s.vision_checks.clear())?;
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = check_vision_all(&a).await;
+    });
     Ok(key_status())
 }
 
@@ -158,12 +164,15 @@ pub async fn test_gateway(app: AppHandle) -> AppResult<TestReport> {
             }
             Err(e) => rows.push(row("tools", "Tool calling", false, e.message)),
         }
-        match gw.test_vision(&model).await {
-            Ok(ok) => {
-                vision = ok;
-                rows.push(row("vision", "อ่านรูปภาพ (vision)", ok, if ok { "รองรับ" } else { "ไม่รองรับ · ใช้โหมดข้อความแทน" }));
+        // every model on the list, one at a time (8×8 image, 1 token each)
+        match check_vision_all(&app).await {
+            Ok(report) => {
+                vision = report.models.iter().any(|m| m.id == model && m.ok);
+                let n_ok = report.models.iter().filter(|m| m.ok).count();
+                let detail = if vision { format!("รองรับ · อ่านรูปได้ {n_ok} จาก {} โมเดล", report.models.len()) } else { format!("โมเดลนี้ไม่รองรับ · อ่านรูปได้ {n_ok} จาก {} โมเดล", report.models.len()) };
+                rows.push(row("vision", "อ่านรูปภาพ (vision)", vision, detail));
             }
-            Err(e) => rows.push(row("vision", "อ่านรูปภาพ (vision)", false, format!("ไม่รองรับ · ใช้โหมดข้อความแทน ({})", e.message))),
+            Err(e) => rows.push(row("vision", "อ่านรูปภาพ (vision)", false, format!("ตรวจไม่ได้: {}", e.message))),
         }
     } else {
         rows.push(row("tools", "Tool calling", false, "ข้าม — ต้องเชื่อมต่อและเลือกโมเดลก่อน"));
@@ -171,11 +180,9 @@ pub async fn test_gateway(app: AppHandle) -> AppResult<TestReport> {
     }
     st.update_settings(|s| {
         s.tool_calling = tools;
-        s.vision = vision;
         let id = s.default_model.clone();
         if let Some(m) = s.models.iter_mut().find(|m| m.id == id) {
             m.tool_calling = tools;
-            m.vision = vision;
         }
     })?;
     Ok(TestReport { rows, tool_calling: tools, vision, connected: key_ok })
@@ -197,4 +204,81 @@ pub fn finish_setup(app: AppHandle) -> AppResult<Settings> {
 pub async fn key_budget(app: AppHandle) -> AppResult<Option<ask_core::gateway::KeyInfo>> {
     let gw = state(&app).gateway()?;
     gw.key_info().await
+}
+
+// ---------------------------------------------------------------- vision check (every model)
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct VisionRow {
+    pub id: String,
+    pub ok: bool,
+    pub detail: String,
+    pub checked_at: i64,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct VisionReport {
+    pub models: Vec<VisionRow>,
+    /// no model reads images
+    pub none: bool,
+    pub ocr_installed: bool,
+    pub ocr_offer_dismissed: bool,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct VisionProgress {
+    done: usize,
+    total: usize,
+    model: String,
+    finished: bool,
+}
+
+fn vision_report(app: &AppHandle) -> VisionReport {
+    let s = state(app).settings();
+    let models: Vec<VisionRow> = s.vision_checks.iter().map(|(id, c)| VisionRow { id: id.clone(), ok: c.ok, detail: c.detail.clone(), checked_at: c.checked_at }).collect();
+    VisionReport { none: !models.is_empty() && !models.iter().any(|m| m.ok), models, ocr_installed: crate::ocr::installed(app), ocr_offer_dismissed: s.ocr_offer_dismissed }
+}
+
+/// Send the 8×8 probe to every model (gateway list + known models), one at a time, through
+/// the per-minute quota. Results are cached in settings; errors that say nothing about the
+/// model (gateway down, key) abort without caching.
+pub async fn check_vision_all(app: &AppHandle) -> AppResult<VisionReport> {
+    static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one = RUNNING.lock().await;
+    let st = state(app);
+    let gw = st.gateway()?;
+    let mut ids: Vec<String> = gw.list_models().await?;
+    for m in st.settings().models {
+        if !ids.contains(&m.id) {
+            ids.push(m.id);
+        }
+    }
+    let total = ids.len();
+    for (i, id) in ids.iter().enumerate() {
+        crate::state::emit(app, "vision-check", VisionProgress { done: i, total, model: id.clone(), finished: false });
+        let res = crate::llm::complete_quiet(app, &crate::llm::CallInfo::new("test"), &gw, &ask_core::gateway::vision_probe(id)).await;
+        let (ok, detail) = ask_core::gateway::vision_verdict(res)?;
+        st.update_settings(|s| s.set_vision(id, ok, &detail))?;
+    }
+    crate::state::emit(app, "vision-check", VisionProgress { done: total, total, model: String::new(), finished: true });
+    Ok(vision_report(app))
+}
+
+#[tauri::command]
+pub async fn check_vision(app: AppHandle) -> AppResult<VisionReport> {
+    check_vision_all(&app).await
+}
+
+#[tauri::command]
+pub fn vision_status(app: AppHandle) -> VisionReport {
+    vision_report(&app)
+}
+
+#[tauri::command]
+pub fn dismiss_ocr_offer(app: AppHandle) -> AppResult<()> {
+    state(&app).update_settings(|s| s.ocr_offer_dismissed = true)?;
+    Ok(())
 }

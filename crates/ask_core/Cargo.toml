@@ -22,3 +22,6 @@ tauri-plugin-updater = "2"
 tokio-util = "0.7"
 rusqlite = { version = "0.32", features = ["bundled"] }
 tiktoken-rs = "0.11.0"
+
+[dev-dependencies]
+base64 = "0.22"
