@@ -374,15 +374,29 @@ async fn run_task_inner(
         b => minfo.context_window.max(8_000).min(b.max(16_000)),
     };
     let workspace = chat.workspace.as_ref().map(PathBuf::from);
-    let attachments: Vec<PathBuf> = {
+    let (attachments, request_text, used_groups) = {
         let conn = st.db.lock();
-        chats::messages(&conn, chat_id)?
+        let msgs = chats::messages(&conn, chat_id)?;
+        let attachments: Vec<PathBuf> = msgs
             .iter()
             .filter_map(|m| m.meta.as_ref()?.get("attachments")?.as_array().cloned())
             .flatten()
             .filter_map(|a| a.get("path").and_then(Value::as_str).and_then(|p| dunce::canonicalize(p).ok()))
-            .collect()
+            .collect();
+        // what this task is about: the latest request (and a handoff, if any)
+        let request_text = format!("{} {}", msgs.iter().rev().find(|m| m.role == "user").map(|m| m.content.as_str()).unwrap_or(""), handoff.as_deref().unwrap_or(""));
+        // tool groups this bot already used in the chat (follow-ups like "ทำต่อ")
+        let all = tools::registry();
+        let used: Vec<String> = msgs
+            .iter()
+            .filter(|m| m.role == "tool" && m.bot_id.as_deref() == Some(bot_id))
+            .filter_map(|m| m.name.as_deref())
+            .filter_map(|n| all.iter().find(|t| t.name() == n).map(|t| t.group().key().to_string()))
+            .collect();
+        (attachments, request_text, used)
     };
+    let exts: Vec<String> = attachments.iter().filter_map(|p| p.extension().map(|e| e.to_string_lossy().to_lowercase())).collect();
+    let active_groups: tools::select::ActiveGroups = Arc::new(Mutex::new(tools::select::initial_groups(&request_text, &exts, workspace.is_some(), &used_groups, &bot.tools)));
     let ctx = ToolCtx {
         app: app.clone(),
         chat_id: chat_id.into(),
@@ -395,9 +409,9 @@ async fn run_task_inner(
         members: members.clone(),
         handoffs: handoffs.clone(),
         attachments,
+        active_groups: active_groups.clone(),
     };
     let tool_list = tools::tools_for(&ctx);
-    let specs = if minfo.tool_calling { tools::openai_specs(&tool_list) } else { vec![] };
     let by_name: HashMap<&'static str, ToolRef> = tool_list.iter().map(|t| (t.name(), t.clone())).collect();
     let gw = st.gateway()?;
 
@@ -407,7 +421,6 @@ async fn run_task_inner(
         workspace: workspace.as_deref(),
         agents_md,
         allowed_folders: &settings.allowed_folders,
-        tool_names: tool_list.iter().map(|t| t.name().to_string()).collect(),
         vision: minfo.vision,
         group_members: if chat.kind == "group" { members.iter().filter(|m| m.id != bot.id).map(|m| (m.name.clone(), m.description.clone())).collect() } else { vec![] },
         unattended: opts.unattended,
@@ -423,10 +436,14 @@ async fn run_task_inner(
     let mut calib: f64 = 1.0;
     let mut cp = Checkpoint { task_id: task_id.into(), chat_id: chat_id.into(), bot_id: bot_id.into(), state: "running".into(), ..Default::default() };
     let call = crate::llm::CallInfo::task("agent", task_id, chat_id);
-    for round in 0..MAX_STEPS {
+    let max_rounds = settings.max_rounds.clamp(5, MAX_STEPS);
+    let mut errors = ErrorTracker::default();
+    for round in 0..max_rounds {
         if cancel.is_cancelled() {
             return Err(AppError::cancelled());
         }
+        // only the tool groups this task uses (load_tools adds more)
+        let specs = if minfo.tool_calling { tools::select::specs_for(&tool_list, &active_groups.lock(), &bot.tools) } else { vec![] };
         let mut messages = build_messages(app, &chat, &bot, &members, &sys, minfo.vision)?;
         let spec_est = est_value(&Value::Array(specs.clone()));
         let mut raw_est = est_messages(&messages) + spec_est;
@@ -578,6 +595,11 @@ async fn run_task_inner(
         let mut planned = Vec::new();
         for call in res.tool_calls {
             let tool = by_name.get(call.name.as_str()).cloned();
+            if let Some(t) = &tool {
+                if t.group() != tools::Group::Core {
+                    active_groups.lock().insert(t.group().key().to_string());
+                }
+            }
             let raw = if call.arguments.trim().is_empty() { "{}" } else { call.arguments.as_str() };
             let (args, parse_error) = match serde_json::from_str::<Value>(raw) {
                 Ok(v) if v.is_object() => (v, None),
@@ -708,6 +730,7 @@ async fn run_task_inner(
                 app,
                 crate::logs::LogEntry { task_id, chat_id, bot_id, tool: &p.call.name, args: &p.args.to_string(), result: &text, ok, ms },
             );
+            let denied = meta.get("denied").is_some();
             let body = prompt::wrap_data(&format!("ผลของเครื่องมือ {}", p.call.name), &truncate_output(&text));
             store_tool_result(app, chat_id, task_id, bot_id, &p.call, &body, meta)?;
             if let Some(img) = image {
@@ -724,11 +747,19 @@ async fn run_task_inner(
             }
             let summary: String = text.lines().next().unwrap_or_default().chars().take(160).collect();
             emit_ev(app, chat_id, task_id, bot_id, EventKind::StepFinished { call_id: p.call.id.clone(), tool: p.call.name.clone(), ok, summary, ms: ms as u64 });
+            // the same failure twice: retrying the same way only burns tokens
+            if !ok && !denied && errors.record(&p.call.name, &text) {
+                let first: String = text.lines().next().unwrap_or_default().chars().take(160).collect();
+                return Err(AppError::new(
+                    "repeated_error",
+                    format!("หยุดงาน: เจอ error เดิมซ้ำ 2 ครั้ง ({}: {first}) — แก้สาเหตุหรือบอกวิธีอื่นแล้วกด \"ทำต่อ\"", p.call.name),
+                ));
+            }
         }
         let _ = st.db.lock().execute("UPDATE tasks SET steps=?2 WHERE id=?1", rusqlite::params![task_id, steps as i64]);
         let _ = started;
     }
-    Err(AppError::new("max_steps", format!("หยุดงาน: ทำเกิน {MAX_STEPS} รอบแล้ว")))
+    Err(AppError::new("max_steps", format!("หยุดงาน: ครบ {max_rounds} รอบแล้ว (ปรับได้ที่ ตั้งค่า › การใช้ token) — กด \"ทำต่อ\" เพื่อทำต่อจากจุดนี้")))
 }
 
 /// The `on_wait` callback of an agent round: tells the UI (event only — nothing goes into the
@@ -798,6 +829,29 @@ pub fn discard_checkpoint(app: AppHandle, chat_id: String) -> AppResult<()> {
     let st = state(&app);
     let r = checkpoint::delete(&st.db.lock(), &chat_id);
     r
+}
+
+/// Counts tool failures by (tool, error text without numbers/paths details).
+#[derive(Default)]
+pub struct ErrorTracker {
+    seen: HashMap<String, u32>,
+}
+
+impl ErrorTracker {
+    pub const LIMIT: u32 = 2;
+
+    fn signature(tool: &str, error: &str) -> String {
+        let first = error.lines().find(|l| !l.trim().is_empty()).unwrap_or_default();
+        let norm: String = first.chars().filter(|c| !c.is_ascii_digit()).take(160).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+        format!("{tool}|{norm}")
+    }
+
+    /// Record a failure; true when this exact failure has now happened `LIMIT` times.
+    pub fn record(&mut self, tool: &str, error: &str) -> bool {
+        let n = self.seen.entry(Self::signature(tool, error)).or_default();
+        *n += 1;
+        *n >= Self::LIMIT
+    }
 }
 
 fn task_allowed(st: &crate::state::AppState, task_id: &str, tool: &str, workspace: Option<&std::path::Path>, s: &crate::settings::Settings) -> bool {
@@ -1061,4 +1115,18 @@ async fn compact(app: &AppHandle, gw: &Gateway, model: &str, chat_id: &str, task
         conn.execute("UPDATE messages SET hidden=1 WHERE id=?1", [m.id])?;
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ErrorTracker;
+
+    #[test]
+    fn same_error_twice_stops() {
+        let mut t = ErrorTracker::default();
+        assert!(!t.record("read", r"error: ไม่พบไฟล์ C:\a\b.csv (os error 2)"));
+        assert!(!t.record("read", r"error: ไม่พบไฟล์ C:\a\c.csv"), "a different file is a different error");
+        assert!(!t.record("write", r"error: ไม่พบไฟล์ C:\a\b.csv (os error 2)"), "another tool is another error");
+        assert!(t.record("read", r"error: ไม่พบไฟล์ C:\a\b.csv (os error 3)"), "only the numbers differ: same error");
+    }
 }

@@ -132,7 +132,19 @@ impl Tool for PowerShell {
                 s
             }
         };
-        let (out, err) = (cap(out), cap(err));
+        let (mut out, mut err) = (cap(out), cap(err));
+        // build/test commands: the bot gets the errors and the summary, not the progress noise
+        let mut condensed = false;
+        if super::condense::is_build_or_test(&cmd) {
+            if let Some(c) = super::condense::condense(&out) {
+                out = c;
+                condensed = true;
+            }
+            if let Some(c) = super::condense::condense(&err) {
+                err = c;
+                condensed = true;
+            }
+        }
         let mut text = format!(
             "exit code: {} · {:.1} วินาที · cwd: {}\n",
             code.map(|c| c.to_string()).unwrap_or_else(|| "-".into()),
@@ -141,6 +153,9 @@ impl Tool for PowerShell {
         );
         if !note.is_empty() {
             text.push_str(&format!("{note}\n"));
+        }
+        if condensed {
+            text.push_str("(คำสั่ง build/test: แสดงเฉพาะ error และบรรทัดสรุป)\n");
         }
         if !out.trim().is_empty() {
             text.push_str("--- stdout ---\n");

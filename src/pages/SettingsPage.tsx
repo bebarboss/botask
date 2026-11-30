@@ -16,6 +16,7 @@ const SECTIONS: [string, string][] = [
 const CAPS = [100_000, 200_000, 500_000, 1_000_000, 2_000_000, 0];
 const BUDGETS = [16_000, 32_000, 48_000, 64_000, 100_000, 0];
 const PCTS = [50, 70, 80, 90, 100];
+const ROUNDS = [20, 40, 60, 80];
 const n = (x: number) => x.toLocaleString("th-TH");
 
 export default function SettingsPage({ section }: { section?: string }) {
@@ -283,6 +284,19 @@ export default function SettingsPage({ section }: { section?: string }) {
                   {PCTS.map((p) => (
                     <option key={p} value={p}>
                       {p}%
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="row wrap" style={{ gap: 12 }}>
+                <label htmlFor="s-rounds" className="col" style={{ flex: "1 1 300px", fontSize: 13, gap: 2 }}>
+                  จำนวนรอบสูงสุดต่องาน
+                  <span className="small dim">ครบแล้วบอทหยุดและกด "ทำต่อ" ได้ (หยุดเองด้วยถ้าเจอ error เดิมซ้ำ 2 ครั้ง)</span>
+                </label>
+                <select id="s-rounds" className="select" style={{ width: "auto", minHeight: 38 }} value={settings.maxRounds ?? 40} onChange={(e) => run(() => settingsApi.setMaxRounds(Number(e.target.value))).then((s) => s && setSettings(s))}>
+                  {ROUNDS.map((r) => (
+                    <option key={r} value={r}>
+                      {r} รอบ
                     </option>
                   ))}
                 </select>

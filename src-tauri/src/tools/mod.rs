@@ -12,7 +12,9 @@ pub mod docs;
 pub mod family;
 pub mod fs;
 pub mod handoff;
+pub mod condense;
 pub mod sandbox;
+pub mod select;
 pub mod shell;
 pub mod todo;
 
@@ -147,6 +149,8 @@ pub struct ToolCtx {
     pub handoffs: crate::agent::Handoffs,
     /// files the user attached in this chat (readable even outside the allowed folders)
     pub attachments: Vec<PathBuf>,
+    /// tool groups whose definitions are sent this task (`load_tools` adds more)
+    pub active_groups: select::ActiveGroups,
 }
 
 impl ToolCtx {
@@ -218,6 +222,7 @@ pub fn registry() -> Vec<ToolRef> {
     let mut v: Vec<ToolRef> = vec![
         Arc::new(todo::Todo),
         Arc::new(handoff::Handoff),
+        Arc::new(select::LoadTools),
         Arc::new(fs::Read),
         Arc::new(data::InspectFile),
         Arc::new(data::ReadColumns),
@@ -291,11 +296,31 @@ pub fn list_tools() -> Vec<ToolInfo> {
     registry().iter().map(|t| ToolInfo { name: t.name(), group: t.group(), risk: t.risk(), description: t.description() }).collect()
 }
 
+/// Tool definitions for the request. Descriptions are trimmed: they are re-sent every round.
 pub fn openai_specs(tools: &[ToolRef]) -> Vec<Value> {
     tools
         .iter()
-        .map(|t| json!({"type":"function","function":{"name":t.name(),"description":t.description(),"parameters":t.schema()}}))
+        .map(|t| {
+            let mut params = t.schema();
+            trim_property_descriptions(&mut params);
+            json!({"type":"function","function":{"name":t.name(),"description":select::trim_description(&t.description(), 260),"parameters":params}})
+        })
         .collect()
+}
+
+pub(crate) fn trim_property_descriptions(v: &mut Value) {
+    match v {
+        Value::Object(o) => {
+            if let Some(Value::String(d)) = o.get_mut("description") {
+                *d = select::trim_description(d, 90);
+            }
+            for (_, x) in o.iter_mut() {
+                trim_property_descriptions(x);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(trim_property_descriptions),
+        _ => {}
+    }
 }
 
 // ---------------------------------------------------------------- argument helpers

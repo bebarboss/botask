@@ -6,9 +6,11 @@ use serde_json::Value;
 /// Tool output longer than this is cut (head + tail kept).
 pub const MAX_TOOL_CHARS: usize = 8_000;
 /// Compact once the prompt is estimated above this share of the context window.
-pub const COMPACT_AT: f64 = 0.75;
+/// Late and deep (keep little) so it happens rarely and in one big batch: every compaction
+/// is an extra request, and frequent small ones cost more than they save.
+pub const COMPACT_AT: f64 = 0.85;
 /// After compaction the kept tail should fit in this share.
-pub const KEEP_SHARE: f64 = 0.35;
+pub const KEEP_SHARE: f64 = 0.25;
 
 /// The history-summary request keeps at most this many characters of old messages.
 pub const COMPACT_INPUT_CHARS: usize = 40_000;

@@ -216,6 +216,7 @@ pub fn run() {
             cmd_settings::set_token_cap,
             cmd_settings::set_context_budget,
             cmd_settings::set_tpm,
+            cmd_settings::set_max_rounds,
             cmd_settings::llm_log,
             cmd_settings::save_security,
             cmd_settings::set_startup,

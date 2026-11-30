@@ -42,6 +42,7 @@ export type Settings = {
   contextBudget: number;
   tpmLimit: number;
   tpmThresholdPct: number;
+  maxRounds: number;
   allowedFolders: string[];
   denyList: string[];
   shellTimeoutSecs: number;
@@ -333,6 +334,7 @@ export const settingsApi = {
   setTokenCap: (cap: number) => invoke<Settings>("set_token_cap", { cap }),
   setContextBudget: (budget: number) => invoke<Settings>("set_context_budget", { budget }),
   setTpm: (limit: number, thresholdPct: number) => invoke<Settings>("set_tpm", { limit, thresholdPct }),
+  setMaxRounds: (rounds: number) => invoke<Settings>("set_max_rounds", { rounds }),
   llmLog: (limit = 100) => invoke<{ rows: LlmLogRow[]; lastMinute: number }>("llm_log", { limit }),
   saveSecurity: (allowedFolders: string[], denyList: string[], logActions: boolean) => invoke<Settings>("save_security", { allowedFolders, denyList, logActions }),
   setStartup: (autostart: boolean, closeToTray: boolean) => invoke<Settings>("set_startup", { autostart, closeToTray }),

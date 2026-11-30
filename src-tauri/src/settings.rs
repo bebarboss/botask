@@ -44,6 +44,8 @@ pub struct Settings {
     pub tpm_limit: u64,
     /// hold a request when it would take the last minute above this % of `tpm_limit`
     pub tpm_threshold_pct: u8,
+    /// agent rounds (model calls) per task before it stops with a checkpoint
+    pub max_rounds: usize,
     /// settings format revision, for one-time migrations of changed defaults
     #[serde(default)]
     pub settings_rev: u32,
@@ -81,6 +83,7 @@ impl Default for Settings {
             context_budget: 32_000,
             tpm_limit: 50_000,
             tpm_threshold_pct: 90,
+            max_rounds: 40,
             settings_rev: SETTINGS_REV,
             allowed_folders: docs.into_iter().collect(),
             deny_list: vec![

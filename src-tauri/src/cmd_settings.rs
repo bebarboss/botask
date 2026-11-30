@@ -53,6 +53,11 @@ pub fn set_context_budget(app: AppHandle, budget: u64) -> AppResult<Settings> {
     state(&app).update_settings(|s| s.context_budget = budget)
 }
 
+#[tauri::command]
+pub fn set_max_rounds(app: AppHandle, rounds: usize) -> AppResult<Settings> {
+    state(&app).update_settings(|s| s.max_rounds = rounds.clamp(5, crate::agent::MAX_STEPS))
+}
+
 /// Tokens-per-minute of the key and the % of it a request may fill before it waits.
 #[tauri::command]
 pub fn set_tpm(app: AppHandle, limit: u64, threshold_pct: u8) -> AppResult<Settings> {
