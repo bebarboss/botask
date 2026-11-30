@@ -35,6 +35,9 @@ pub struct Settings {
     pub vision: bool,
     /// stop a task once it used this many tokens (0 = unlimited)
     pub task_token_cap: u64,
+    /// working context per round: history beyond this is summarised (0 = the model's full window).
+    /// Every round re-sends the whole history, so a smaller budget makes long tasks much cheaper.
+    pub context_budget: u64,
     pub allowed_folders: Vec<String>,
     pub deny_list: Vec<String>,
     pub shell_timeout_secs: u64,
@@ -66,6 +69,7 @@ impl Default for Settings {
             tool_calling: true,
             vision: false,
             task_token_cap: 500_000,
+            context_budget: 48_000,
             allowed_folders: docs.into_iter().collect(),
             deny_list: vec![
                 "Format-Volume".into(),

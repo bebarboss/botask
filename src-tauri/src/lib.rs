@@ -209,6 +209,7 @@ pub fn run() {
             routines::draft_routine_from_chat,
             cmd_settings::usage_stats,
             cmd_settings::set_token_cap,
+            cmd_settings::set_context_budget,
             cmd_settings::save_security,
             cmd_settings::set_startup,
             cmd_settings::app_version,

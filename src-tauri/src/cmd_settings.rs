@@ -49,6 +49,11 @@ pub fn set_token_cap(app: AppHandle, cap: u64) -> AppResult<Settings> {
 }
 
 #[tauri::command]
+pub fn set_context_budget(app: AppHandle, budget: u64) -> AppResult<Settings> {
+    state(&app).update_settings(|s| s.context_budget = budget)
+}
+
+#[tauri::command]
 pub fn save_security(app: AppHandle, allowed_folders: Vec<String>, deny_list: Vec<String>, log_actions: bool) -> AppResult<Settings> {
     let mut folders = Vec::new();
     for f in allowed_folders {

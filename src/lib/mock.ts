@@ -21,6 +21,7 @@ const settings: Settings = {
   toolCalling: true,
   vision: false,
   taskTokenCap: 500000,
+  contextBudget: 48000,
   allowedFolders: ["C:\\Users\\demo\\Documents\\BotAsk", "C:\\work"],
   denyList: ["Format-Volume", "Remove-Item -Recurse C:\\", "shutdown", "reg delete"],
   shellTimeoutSecs: 120,
@@ -446,6 +447,7 @@ const handlers: Record<string, (a: Args) => unknown> = {
 
   usage_stats: () => ({ today: 182_400, month: 3_912_000, topBot: "Marketing bot", topBotTokens: 1_840_000 }),
   set_token_cap: (a) => ((settings.taskTokenCap = a.cap), settings),
+  set_context_budget: (a) => ((settings.contextBudget = a.budget), settings),
   save_security: (a) => Object.assign(settings, { allowedFolders: a.allowedFolders, denyList: a.denyList.map((d: string) => d.trim()).filter(Boolean), logActions: a.logActions }),
   set_startup: (a) => Object.assign(settings, { autostart: a.autostart, closeToTray: a.closeToTray }),
   app_version: () => "0.1.0 (โหมดตัวอย่าง)",

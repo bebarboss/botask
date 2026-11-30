@@ -39,6 +39,7 @@ export type Settings = {
   toolCalling: boolean;
   vision: boolean;
   taskTokenCap: number;
+  contextBudget: number;
   allowedFolders: string[];
   denyList: string[];
   shellTimeoutSecs: number;
@@ -290,6 +291,7 @@ export type UpdateInfo = { available: boolean; currentVersion: string; version?:
 export const settingsApi = {
   usage: () => invoke<UsageStats>("usage_stats"),
   setTokenCap: (cap: number) => invoke<Settings>("set_token_cap", { cap }),
+  setContextBudget: (budget: number) => invoke<Settings>("set_context_budget", { budget }),
   saveSecurity: (allowedFolders: string[], denyList: string[], logActions: boolean) => invoke<Settings>("save_security", { allowedFolders, denyList, logActions }),
   setStartup: (autostart: boolean, closeToTray: boolean) => invoke<Settings>("set_startup", { autostart, closeToTray }),
   version: () => invoke<string>("app_version"),

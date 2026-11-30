@@ -14,6 +14,7 @@ const SECTIONS: [string, string][] = [
 ];
 
 const CAPS = [100_000, 200_000, 500_000, 1_000_000, 2_000_000, 0];
+const BUDGETS = [32_000, 48_000, 64_000, 100_000, 0];
 const n = (x: number) => x.toLocaleString("th-TH");
 
 export default function SettingsPage({ section }: { section?: string }) {
@@ -235,6 +236,19 @@ export default function SettingsPage({ section }: { section?: string }) {
                   {CAPS.map((c) => (
                     <option key={c} value={c}>
                       {c ? `${n(c)} token` : "ไม่จำกัด"}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="row wrap" style={{ gap: 12 }}>
+                <label htmlFor="s-budget" className="col" style={{ flex: "1 1 300px", fontSize: 13, gap: 2 }}>
+                  ความจำระหว่างทำงานต่อรอบ
+                  <span className="small dim">ประวัติที่เกินจะถูกย่อเป็นสรุป ยิ่งน้อยงานยาวยิ่งใช้ token น้อย แต่บอทจำรายละเอียดเก่าได้น้อยลง</span>
+                </label>
+                <select id="s-budget" className="select" style={{ width: "auto", minHeight: 38 }} value={settings.contextBudget ?? 48_000} onChange={(e) => run(() => settingsApi.setContextBudget(Number(e.target.value))).then((s) => s && setSettings(s))}>
+                  {BUDGETS.map((b) => (
+                    <option key={b} value={b}>
+                      {b ? `${n(b)} token` : "เต็มขนาดของโมเดล"}
                     </option>
                   ))}
                 </select>

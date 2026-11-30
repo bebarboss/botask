@@ -353,7 +353,11 @@ async fn run_task_inner(
         return Err(AppError::new("no_model", "ยังไม่ได้เลือกโมเดล — ไปที่ ตั้งค่า › Gateway และโมเดล"));
     }
     let minfo = settings.model_info(&model_id);
-    let cw = minfo.context_window.max(8_000);
+    // the working window: the model's full context, or less when a context budget is set
+    let cw = match settings.context_budget {
+        0 => minfo.context_window.max(8_000),
+        b => minfo.context_window.max(8_000).min(b.max(16_000)),
+    };
     let workspace = chat.workspace.as_ref().map(PathBuf::from);
     let attachments: Vec<PathBuf> = {
         let conn = st.db.lock();
