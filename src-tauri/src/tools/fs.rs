@@ -8,6 +8,8 @@ use std::path::Path;
 
 const MAX_READ_LINES: usize = 2000;
 const MAX_LINE_CHARS: usize = 2000;
+/// One `read` returns at most this much, so it stays under the 16k tool-output cut.
+const READ_CHUNK_CHARS: usize = 12_000;
 
 fn read_text(path: &Path) -> AppResult<String> {
     let bytes = std::fs::read(path).map_err(|e| AppError::new("io", format!("อ่านไฟล์ไม่ได้ {}: {e}", path.display())))?;
@@ -42,7 +44,10 @@ impl Tool for Read {
         "read"
     }
     fn description(&self) -> String {
-        "อ่านไฟล์ข้อความ คืนเนื้อหาพร้อมเลขบรรทัด (รูปแบบ `เลขบรรทัด<TAB>ข้อความ`) ใช้ offset (บรรทัดเริ่ม, นับจาก 1) และ limit (จำนวนบรรทัด, สูงสุด 2000) กับไฟล์ยาว".into()
+        "อ่านไฟล์ข้อความหรือเอกสาร (.docx .xlsx .xls .pdf ถูกแปลงเป็นข้อความให้) คืนเนื้อหาพร้อมเลขบรรทัด (รูปแบบ `เลขบรรทัด<TAB>ข้อความ`) \
+         อ่านได้ครั้งละประมาณ 12,000 ตัวอักษร ไฟล์ยาวให้อ่านทีละท่อนด้วย offset (บรรทัดเริ่ม, นับจาก 1) ตามที่ท้ายผลบอก \
+         ไฟล์ CSV จะแนบแถวหัวตารางมาให้ทุกท่อน"
+            .into()
     }
     fn schema(&self) -> Value {
         json!({"type":"object","properties":{
@@ -64,20 +69,42 @@ impl Tool for Read {
         if path.is_dir() {
             return Err(AppError::new("is_dir", "path นี้เป็นโฟลเดอร์ — ใช้ list แทน"));
         }
-        let text = read_text(&path)?;
+        let text = match super::extract::document_text(&path) {
+            Some(r) => r?,
+            None => read_text(&path)?,
+        };
+        let lines: Vec<&str> = text.lines().collect();
+        let total = lines.len();
         let offset = opt_u64(&args, "offset").unwrap_or(1).max(1) as usize;
         let limit = (opt_u64(&args, "limit").unwrap_or(MAX_READ_LINES as u64) as usize).clamp(1, MAX_READ_LINES);
-        let total = text.lines().count();
+        let fmt = |i: usize| format!("{:>6}\t{}\n", i + 1, lines[i].chars().take(MAX_LINE_CHARS).collect::<String>());
         let mut out = String::new();
-        for (i, line) in text.lines().enumerate().skip(offset - 1).take(limit) {
-            let l: String = line.chars().take(MAX_LINE_CHARS).collect();
-            out.push_str(&format!("{:>6}\t{}\n", i + 1, l));
+        // CSV chunks after the first carry the header row so columns stay readable
+        let is_csv = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv") || e.eq_ignore_ascii_case("tsv"));
+        if is_csv && offset > 1 && total > 0 {
+            out.push_str(&format!("(หัวตาราง) {}", fmt(0)));
         }
-        let end = (offset - 1 + limit).min(total);
+        // stop at a line boundary once the chunk is full, so nothing is silently cut from the middle
+        let mut end = offset - 1;
+        let mut size = out.chars().count();
+        for i in (offset - 1)..total.min(offset - 1 + limit) {
+            let l = fmt(i);
+            let n = l.chars().count();
+            if end > offset - 1 && size + n > READ_CHUNK_CHARS {
+                break;
+            }
+            out.push_str(&l);
+            size += n;
+            end = i + 1;
+        }
         if total == 0 {
             out.push_str("(ไฟล์ว่าง)\n");
-        } else if end < total || offset > 1 {
-            out.push_str(&format!("\n(แสดงบรรทัด {offset}–{end} จาก {total} — ใช้ offset เพื่ออ่านส่วนอื่น)\n"));
+        } else if offset > total {
+            out.push_str(&format!("(เลยท้ายไฟล์แล้ว — ไฟล์มี {total} บรรทัด)\n"));
+        } else if end < total {
+            out.push_str(&format!("\n(แสดงบรรทัด {offset}–{end} จาก {total} — ยังไม่จบ อ่านท่อนถัดไปด้วย offset={})\n", end + 1));
+        } else if offset > 1 {
+            out.push_str(&format!("\n(แสดงบรรทัด {offset}–{end} จาก {total} — จบไฟล์แล้ว)\n"));
         }
         Ok(ToolOutput::text(out))
     }
@@ -93,12 +120,15 @@ impl Tool for Write {
         "write"
     }
     fn description(&self) -> String {
-        "เขียนไฟล์ทั้งไฟล์ (สร้างใหม่หรือเขียนทับ) ใช้กับไฟล์ใหม่ หรือเมื่อต้องเปลี่ยนทั้งไฟล์ — ถ้าแก้บางส่วนให้ใช้ edit".into()
+        "เขียนไฟล์ทั้งไฟล์ (สร้างใหม่หรือเขียนทับ) ใช้กับไฟล์ใหม่ หรือเมื่อต้องเปลี่ยนทั้งไฟล์ — ถ้าแก้บางส่วนให้ใช้ edit \
+         ใส่ append: true เพื่อต่อท้ายไฟล์เดิม (เช่น จดผลวิเคราะห์ทีละท่อน)"
+            .into()
     }
     fn schema(&self) -> Value {
         json!({"type":"object","properties":{
             "path":{"type":"string"},
-            "content":{"type":"string","description":"เนื้อหาทั้งหมดของไฟล์"}},"required":["path","content"]})
+            "content":{"type":"string","description":"เนื้อหาทั้งหมดของไฟล์ หรือส่วนที่จะต่อท้ายเมื่อ append: true"},
+            "append":{"type":"boolean","description":"true = ต่อท้ายไฟล์เดิมแทนการเขียนทับ"}},"required":["path","content"]})
     }
     fn risk(&self) -> Risk {
         Risk::Write
@@ -111,12 +141,13 @@ impl Tool for Write {
     }
     async fn assess(&self, ctx: &ToolCtx, args: &Value) -> Assessment {
         let p = opt_str(args, "path").unwrap_or_default();
-        let new = opt_str(args, "content").unwrap_or_default();
+        let append = args.get("append").and_then(Value::as_bool).unwrap_or(false);
         match ctx.resolve(&p) {
             Ok(path) => {
                 let old = if path.is_file() { read_text(&path).unwrap_or_default() } else { String::new() };
+                let new = if append { old.clone() + &opt_str(args, "content").unwrap_or_default() } else { opt_str(args, "content").unwrap_or_default() };
                 Assessment {
-                    title: if path.is_file() { "เขียนทับไฟล์".into() } else { "สร้างไฟล์".into() },
+                    title: if !path.is_file() { "สร้างไฟล์".into() } else if append { "ต่อท้ายไฟล์".into() } else { "เขียนทับไฟล์".into() },
                     preview: diff_preview(&path, &old, &new),
                     ..Default::default()
                 }
@@ -134,8 +165,20 @@ impl Tool for Write {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(&path, content.as_bytes())?;
+        let append = args.get("append").and_then(Value::as_bool).unwrap_or(false);
         let p = path.to_string_lossy().into_owned();
+        if append {
+            use std::io::Write as _;
+            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
+            let needs_nl = path.metadata().map(|m| m.len() > 0).unwrap_or(false) && !read_text(&path).unwrap_or_default().ends_with('\n');
+            if needs_nl {
+                f.write_all(b"\n")?;
+            }
+            f.write_all(content.as_bytes())?;
+            let total = read_text(&path).map(|t| t.lines().count()).unwrap_or(0);
+            return Ok(ToolOutput { text: format!("ต่อท้ายไฟล์ {} แล้ว (+{} บรรทัด รวม {total} บรรทัด)", display(ctx, &path), content.lines().count()), changed: vec![p], ..Default::default() });
+        }
+        std::fs::write(&path, content.as_bytes())?;
         Ok(ToolOutput { text: format!("เขียนไฟล์ {} แล้ว ({} บรรทัด)", display(ctx, &path), content.lines().count()), changed: vec![p], ..Default::default() })
     }
 }

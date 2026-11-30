@@ -6,6 +6,7 @@ pub mod browser;
 #[cfg(windows)]
 pub mod desktop;
 pub mod docs;
+pub mod extract;
 pub mod family;
 pub mod fs;
 pub mod handoff;
