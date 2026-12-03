@@ -159,7 +159,16 @@ export default function SettingsPage({ section }: { section?: string }) {
     setCursorLoginUrl(null);
     try {
       const r = await providersApi.loginCursor();
-      if (r.verificationUrl) setCursorLoginUrl(r.verificationUrl);
+      if (r.verificationUrl) {
+        setCursorLoginUrl(r.verificationUrl);
+        // Fallback open from UI (Rust also opens; URLs with & need a proper opener).
+        try {
+          const { openUrl } = await import("@tauri-apps/plugin-opener");
+          await openUrl(r.verificationUrl);
+        } catch {
+          window.open(r.verificationUrl, "_blank", "noopener,noreferrer");
+        }
+      }
       toast(r.detail);
       await refreshCursorAuth();
     } catch (e) {
@@ -298,9 +307,26 @@ export default function SettingsPage({ section }: { section?: string }) {
                 <span className="small dim">{cursorAuth?.detail ?? "—"}</span>
                 {cursorAuth?.path && <span className="small dim mono">{cursorAuth.path}</span>}
                 {cursorLoginUrl && (
-                  <a className="small" href={cursorLoginUrl} target="_blank" rel="noreferrer">
-                    เปิดลิงก์เข้าสู่ระบบอีกครั้ง
-                  </a>
+                  <div className="col" style={{ gap: 6, padding: 12, background: "var(--panel2, #1a1a1a)", borderRadius: 8 }}>
+                    <span className="small">ถ้าเบราว์เซอร์ไม่เปิดเอง — กดลิงก์นี้:</span>
+                    <a className="mono small" href={cursorLoginUrl} target="_blank" rel="noreferrer" style={{ wordBreak: "break-all" }}>
+                      {cursorLoginUrl}
+                    </a>
+                    <button
+                      className="btn sm primary"
+                      style={{ alignSelf: "flex-start" }}
+                      onClick={async () => {
+                        try {
+                          const { openUrl } = await import("@tauri-apps/plugin-opener");
+                          await openUrl(cursorLoginUrl);
+                        } catch {
+                          window.open(cursorLoginUrl, "_blank", "noopener,noreferrer");
+                        }
+                      }}
+                    >
+                      เปิดหน้า login Cursor
+                    </button>
+                  </div>
                 )}
                 <div className="row wrap" style={{ gap: 8 }}>
                   <button className="btn" disabled={cursorBusy} onClick={installCursor}>

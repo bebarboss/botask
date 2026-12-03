@@ -35,9 +35,19 @@ pub struct CursorAuthStatus {
 }
 
 fn open_browser_now(url: &str) {
+    // Cursor login URLs contain `&` — never pass them unquoted to `cmd /C start`.
     #[cfg(windows)]
     {
-        let _ = Command::new("cmd.exe").args(["/C", "start", "", url]).spawn();
+        let escaped = url.replace("'", "''");
+        let _ = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &format!("Start-Process '{escaped}'"),
+            ])
+            .spawn();
     }
     #[cfg(target_os = "macos")]
     {
@@ -316,7 +326,21 @@ fn status_from_bin(bin: &ProviderBinary) -> ProviderStatus {
 }
 
 fn spawn_cursor_cmd(bin: &Path, args: &[&str]) -> AppResult<std::process::Child> {
-    let mut cmd = if looks_like_cmd(bin) {
+    // Prefer the sibling .ps1 so we don't go cmd → powershell → node (cleaner pipes).
+    let ps1 = bin.with_extension("ps1");
+    let mut cmd = if ps1.is_file() {
+        let mut c = Command::new("powershell.exe");
+        let mut a = vec![
+            "-NoProfile".into(),
+            "-ExecutionPolicy".into(),
+            "Bypass".into(),
+            "-File".into(),
+            ps1.display().to_string(),
+        ];
+        a.extend(args.iter().map(|s| (*s).to_string()));
+        c.args(a);
+        c
+    } else if looks_like_cmd(bin) {
         let mut c = Command::new("cmd.exe");
         let mut a = vec!["/C".to_string(), bin.display().to_string()];
         a.extend(args.iter().map(|s| (*s).to_string()));
@@ -334,7 +358,7 @@ fn spawn_cursor_cmd(bin: &Path, args: &[&str]) -> AppResult<std::process::Child>
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     cmd.spawn().map_err(|e| AppError::new("cursor_login", format!("เปิด cursor-agent ไม่ได้: {e}")))
 }
@@ -363,8 +387,12 @@ fn extract_https_url(text: &str) -> Option<String> {
 /// returns to the UI without waiting for the full browser confirmation (user taps ทดสอบ after).
 #[tauri::command]
 pub async fn cursor_login(app: AppHandle) -> AppResult<CursorSetupResult> {
-    let ensured = cursor_ensure(app.clone()).await?;
+    // Avoid cursor_ensure's status probe (slow) — only install when the binary is missing.
+    if resolve_cursor(&app).is_none() {
+        cursor_ensure(app.clone()).await?;
+    }
     let bin = resolve_cursor(&app).ok_or_else(|| AppError::new("cursor_login", "ยังไม่มี cursor-agent"))?;
+    let status = status_from_bin(&bin);
 
     let bin_path = bin.path.clone();
     let (url_tx, url_rx) = std::sync::mpsc::sync_channel::<Result<String, String>>(1);
@@ -462,7 +490,7 @@ pub async fn cursor_login(app: AppHandle) -> AppResult<CursorSetupResult> {
     let logged_in = resolve_cursor(&app).is_some_and(|b| auth_logged_in(&b.path));
 
     Ok(CursorSetupResult {
-        status: ensured.status,
+        status,
         detail: if logged_in {
             "เข้าสู่ระบบ Cursor สำเร็จ".into()
         } else if verification_url.is_some() {
