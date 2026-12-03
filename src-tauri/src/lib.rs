@@ -1,8 +1,8 @@
 //! BotAsk — a local agent whose brain is the organisation's LiteLLM gateway.
 //!
-//! All network traffic lives here in Rust and goes to the configured gateway only (the bot's own
-//! Chrome is the one exception, and only for sites the user allows). The webview's CSP forbids
-//! any outbound connection. The agent loop runs in Rust so Routines keep working from the tray.
+//! All network traffic lives here in Rust and goes to the configured gateway by default (exceptions:
+//! the bot's Chrome, MCP HTTP allowlist, RDP hosts, and optional Cursor/Claude CLIs). The webview's
+//! CSP forbids any outbound connection. The agent loop runs in Rust so Routines keep working from the tray.
 
 mod agent;
 mod apps;
@@ -25,6 +25,7 @@ mod queue;
 mod ocr;
 mod rdp;
 mod pdf;
+mod providers;
 mod routines;
 mod settings;
 mod snapshots;
@@ -221,6 +222,7 @@ pub fn run() {
             mcp::mcp_test,
             mcp::mcp_set_http_allowlist,
             cmd_browser::hide_bot_chrome,
+            providers::providers_status,
             rdp::rdp_list_hosts,
             rdp::rdp_save_host,
             rdp::rdp_delete_host,

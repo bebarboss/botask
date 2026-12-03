@@ -54,6 +54,7 @@ const bot = (b: Partial<Bot> & Pick<Bot, "id" | "name" | "color">): Bot => ({
   domains: [],
   model: "",
   fallbackModel: "",
+  provider: "gateway",
   createdAt: now,
   ...b,
 });
@@ -448,6 +449,10 @@ const handlers: Record<string, (a: Args) => unknown> = {
   browser_view: () => browserView,
   open_bot_chrome: () => null,
   hide_bot_chrome: () => null,
+  providers_status: () => ({
+    cursor: { id: "cursor", label: "Cursor Agent", found: false, path: null, detail: "mock" },
+    claude: { id: "claude", label: "Claude Code", found: false, path: null, detail: "mock" },
+  }),
   web_sites: () => settings.webSites.map((w, i) => ({ ...w, status: ["ok", "ok", "expired", "none"][i] ?? "none" })),
   set_web_allowlist_only: (a) => ((settings.webAllowlistOnly = a.on), settings),
   mcp_list: () => [],

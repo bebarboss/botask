@@ -172,39 +172,71 @@ export default function BotDetails({ botId, routines }: { botId: string; routine
             </button>
           )}
           <div className="row wrap" style={{ gap: 12, paddingTop: 6, alignItems: "center" }}>
+            <label htmlFor="bd-provider" className="small dim">
+              Provider
+            </label>
+            <select
+              id="bd-provider"
+              className="select"
+              style={{ width: "auto", minHeight: 38 }}
+              value={bot.provider || "gateway"}
+              onChange={(e) => persist({ ...bot, provider: e.target.value })}
+            >
+              <option value="gateway">Gateway องค์กร (LiteLLM)</option>
+              <option value="cursor">Cursor Agent (ACP)</option>
+              <option value="claude">Claude Code (CLI)</option>
+            </select>
             <label htmlFor="bd-model" className="small dim">
               โมเดลหลัก
             </label>
-            <select id="bd-model" className="select" style={{ width: "auto", minHeight: 38 }} value={bot.model} onChange={(e) => persist({ ...bot, model: e.target.value })}>
-              <option value="">ค่าเริ่มต้น ({settings.defaultModel})</option>
-              {settings.models
-                .filter((m) => m.id !== settings.defaultModel)
-                .map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name || m.id}
-                  </option>
-                ))}
-            </select>
-            <label htmlFor="bd-fallback" className="small dim">
-              โมเดลสำรอง
-            </label>
-            <select
-              id="bd-fallback"
-              className="select"
-              style={{ width: "auto", minHeight: 38 }}
-              value={bot.fallbackModel || ""}
-              onChange={(e) => persist({ ...bot, fallbackModel: e.target.value })}
-            >
-              <option value="">ไม่สลับอัตโนมัติ</option>
-              {settings.models
-                .filter((m) => m.id !== (bot.model || settings.defaultModel))
-                .map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name || m.id}
-                  </option>
-                ))}
-            </select>
-            <span className="small dim">เมื่อหลักล่มหรือโดน 429 นาน จะสลับอัตโนมัติ (gateway เดิม)</span>
+            {(bot.provider || "gateway") === "gateway" ? (
+              <select id="bd-model" className="select" style={{ width: "auto", minHeight: 38 }} value={bot.model} onChange={(e) => persist({ ...bot, model: e.target.value })}>
+                <option value="">ค่าเริ่มต้น ({settings.defaultModel})</option>
+                {settings.models
+                  .filter((m) => m.id !== settings.defaultModel)
+                  .map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name || m.id}
+                    </option>
+                  ))}
+              </select>
+            ) : (
+              <input
+                id="bd-model"
+                className="input"
+                style={{ width: 220, minHeight: 38 }}
+                placeholder={bot.provider === "cursor" ? "เช่นว่าง = default ของ Cursor" : "เช่นว่าง = default ของ Claude"}
+                value={bot.model}
+                onChange={(e) => persist({ ...bot, model: e.target.value })}
+              />
+            )}
+            {(bot.provider || "gateway") === "gateway" && (
+              <>
+                <label htmlFor="bd-fallback" className="small dim">
+                  โมเดลสำรอง
+                </label>
+                <select
+                  id="bd-fallback"
+                  className="select"
+                  style={{ width: "auto", minHeight: 38 }}
+                  value={bot.fallbackModel || ""}
+                  onChange={(e) => persist({ ...bot, fallbackModel: e.target.value })}
+                >
+                  <option value="">ไม่สลับอัตโนมัติ</option>
+                  {settings.models
+                    .filter((m) => m.id !== (bot.model || settings.defaultModel))
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name || m.id}
+                      </option>
+                    ))}
+                </select>
+                <span className="small dim">เมื่อหลักล่มหรือโดน 429 นาน จะสลับอัตโนมัติ (gateway เดิม)</span>
+              </>
+            )}
+            {(bot.provider || "gateway") !== "gateway" && (
+              <span className="small dim">ใช้ CLI ของผู้ให้บริการ · เครื่องมืออยู่ฝั่ง CLI (ไม่ผ่าน approval ของ BotAsk)</span>
+            )}
           </div>
         </section>
 

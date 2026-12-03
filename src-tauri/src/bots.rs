@@ -40,6 +40,8 @@ pub struct Bot {
     pub model: String,
     /// empty = no automatic failover; same gateway as `model`
     pub fallback_model: String,
+    /// `gateway` (default) | `cursor` | `claude` — OpenBot-style CLI backends
+    pub provider: String,
     pub created_at: i64,
 }
 
@@ -58,6 +60,7 @@ impl Default for Bot {
             domains: vec![],
             model: String::new(),
             fallback_model: String::new(),
+            provider: "gateway".into(),
             created_at: 0,
         }
     }
@@ -92,10 +95,18 @@ fn from_row(r: &Row) -> rusqlite::Result<Bot> {
         model: r.get(10)?,
         created_at: r.get(11)?,
         fallback_model: r.get::<_, String>(12).unwrap_or_default(),
+        provider: {
+            let p: String = r.get::<_, String>(13).unwrap_or_else(|_| "gateway".into());
+            if p.trim().is_empty() {
+                "gateway".into()
+            } else {
+                p
+            }
+        },
     })
 }
 
-const COLS: &str = "id,name,color,description,role,template,is_main,tools,perms,domains,model,created_at,fallback_model";
+const COLS: &str = "id,name,color,description,role,template,is_main,tools,perms,domains,model,created_at,fallback_model,provider";
 
 pub fn list(conn: &Connection) -> AppResult<Vec<Bot>> {
     let mut st = conn.prepare(&format!("SELECT {COLS} FROM bots ORDER BY is_main DESC, sort, created_at"))?;
@@ -118,10 +129,11 @@ pub fn bot_dir(app: &AppHandle, bot_id: &str) -> PathBuf {
 pub fn save(conn: &Connection, b: &Bot) -> AppResult<()> {
     conn.execute(
         &format!(
-            "INSERT INTO bots({COLS}) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
+            "INSERT INTO bots({COLS}) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)
              ON CONFLICT(id) DO UPDATE SET name=excluded.name,color=excluded.color,description=excluded.description,
              role=excluded.role,template=excluded.template,is_main=excluded.is_main,tools=excluded.tools,
-             perms=excluded.perms,domains=excluded.domains,model=excluded.model,fallback_model=excluded.fallback_model"
+             perms=excluded.perms,domains=excluded.domains,model=excluded.model,fallback_model=excluded.fallback_model,
+             provider=excluded.provider"
         ),
         params![
             b.id,
@@ -137,14 +149,16 @@ pub fn save(conn: &Connection, b: &Bot) -> AppResult<()> {
             b.model,
             b.created_at,
             b.fallback_model,
+            if b.provider.trim().is_empty() { "gateway" } else { b.provider.trim() },
         ],
     )?;
     Ok(())
 }
 
-/// Ensure older DBs gain `fallback_model` without rebuilding the table.
+/// Ensure older DBs gain `fallback_model` / `provider` without rebuilding the table.
 pub fn ensure_schema(conn: &Connection) -> AppResult<()> {
     let _ = conn.execute("ALTER TABLE bots ADD COLUMN fallback_model TEXT NOT NULL DEFAULT ''", []);
+    let _ = conn.execute("ALTER TABLE bots ADD COLUMN provider TEXT NOT NULL DEFAULT 'gateway'", []);
     Ok(())
 }
 
@@ -155,6 +169,7 @@ fn validate(b: &Bot) -> AppResult<()> {
     if b.name.chars().count() > 40 {
         return Err(AppError::new("bot_name", "ชื่อบอทยาวเกิน 40 ตัวอักษร"));
     }
+    crate::providers::validate_kind(&b.provider)?;
     if !["orange", "green", "purple", "blue"].contains(&b.color.as_str()) {
         return Err(AppError::new("bot_color", "สีไม่ถูกต้อง"));
     }
@@ -440,7 +455,7 @@ pub fn export_bot(app: AppHandle, id: String, path: String) -> AppResult<()> {
         "botask": 1,
         "name": b.name, "color": b.color, "description": b.description, "role": b.role,
         "template": b.template, "tools": b.tools, "perms": b.perms, "domains": b.domains,
-        "model": b.model, "fallbackModel": b.fallback_model,
+        "model": b.model, "fallbackModel": b.fallback_model, "provider": b.provider,
     });
     std::fs::write(path, serde_json::to_vec_pretty(&v)?)?;
     Ok(())
@@ -457,6 +472,7 @@ pub fn import_bot(app: AppHandle, path: String) -> AppResult<Bot> {
     b.id = String::new();
     b.is_main = false;
     b.model = String::new();
+    b.provider = "gateway".into();
     // permissions from a file can never be looser than the defaults for external actions
     b.perms.retain(|_, m| *m != Mode::Auto);
     save_bot(app, b)

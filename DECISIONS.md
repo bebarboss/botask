@@ -288,6 +288,15 @@
   · mock ยังใช้ได้ด้วย `BOTASK_RDP_MOCK=1` (ไม่ต่อเครื่องจริง)
   · จำกัด: ต้องล็อกอินเดสก์ท็อปได้ด้วย autologon / ไม่มีหน้าจอล็อกซ้อน · คลิปบอร์ดเครื่องผู้ใช้ถูกใช้ชั่วคราว
 
+## M17 Provider Cursor / Claude (แบบ OpenBot)
+- ฟิลด์ `bots.provider`: `gateway` (ค่าเริ่มต้น) | `cursor` | `claude`
+- **gateway**: วงเดิมผ่าน `llm.rs` + เครื่องมือ BotAsk + `approval::gate`
+- **cursor**: สปอว์น `cursor-agent acp` (JSON-RPC NDJSON) · `session/new` + `session/prompt` · สตรีมข้อความกลับแชท
+- **claude**: สปอว์น `claude -p --output-format stream-json` · สตรีมข้อความกลับแชท
+- CLI หาจาก PATH + โฟลเดอร์ติดตั้ง Windows ทั่วไป · คำสั่ง `providers_status` สำหรับ UI
+- **เครื่องมือ:** อยู่ฝั่ง CLI (ไม่ผ่าน registry/`approval::gate` ของ BotAsk) — จดไว้ชัดใน UI หน้ารายละเอียดบอท
+- ข้อยกเว้น network: โปรเซสลูก Cursor/Claude ออกเน็ตตามที่ผู้ใช้ล็อกอินไว้ใน CLI นั้น (คล้าย Chrome ของบอท)
+
 ## Chrome ของบอท — เบื้องหลัง
 - ค่าเริ่มต้น: เปิดด้วย `--start-minimized` + CDP `windowState=minimized` (บอททำงาน CDP ได้โดยไม่โผล่หน้าต่าง)
 - ปุ่ม "เปิด Chrome ของบอท" = `set_visible(true)` · "ย่อ Chrome เบื้องหลัง" = `minimized`

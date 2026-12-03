@@ -460,6 +460,12 @@ async fn run_task_inner(
     }
     emit_ev(app, chat_id, task_id, bot_id, EventKind::Started);
 
+    // OpenBot-style CLI backends: Cursor ACP / Claude Code print — skip LiteLLM tool loop.
+    let provider_kind = crate::providers::parse_kind(&bot.provider);
+    if !matches!(provider_kind, crate::providers::ProviderKind::Gateway) {
+        return crate::providers::run_provider_task(app, chat_id, task_id, &bot, cancel).await;
+    }
+
     let primary = if bot.model.is_empty() { settings.default_model.clone() } else { bot.model.clone() };
     if primary.is_empty() {
         return Err(AppError::new("no_model", "ยังไม่ได้เลือกโมเดล — ไปที่ ตั้งค่า › Gateway และโมเดล"));

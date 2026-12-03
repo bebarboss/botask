@@ -70,6 +70,7 @@ export function NewBotDialog() {
         domains: [],
         model: "",
         fallbackModel: "",
+        provider: "gateway",
         createdAt: 0,
       };
       const b = await botApi.save(bot);

@@ -95,6 +95,8 @@ export type Bot = {
   domains: string[];
   model: string;
   fallbackModel: string;
+  /** gateway (default) | cursor | claude */
+  provider: string;
   createdAt: number;
 };
 
@@ -379,6 +381,13 @@ export const browserApi = {
   openLogin: (name: string) => invoke<void>("open_site_login", { name }),
   logout: (name: string) => invoke<number>("logout_site", { name }),
   setAllowlistOnly: (on: boolean) => invoke<Settings>("set_web_allowlist_only", { on }),
+};
+
+export type ProviderStatus = { id: string; label: string; found: boolean; path?: string | null; detail: string };
+export type ProvidersStatus = { cursor: ProviderStatus; claude: ProviderStatus };
+
+export const providersApi = {
+  status: () => invoke<ProvidersStatus>("providers_status"),
 };
 
 export type Schedule =

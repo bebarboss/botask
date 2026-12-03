@@ -40,6 +40,7 @@ agent บน Windows ที่สั่งงานผ่านแชท บอ�
 | รออนุมัติ | งานที่บอทขออนุญาตหรือมีคำถามค้างไว้ (เช่นจาก Routine ตอนคุณไม่อยู่) |
 | Connect | แอปในเครื่อง · ปลั๊กอิน MCP · เครื่อง RDP · เว็บที่ Chrome ของบอท login ไว้ |
 | ตั้งค่า | Gateway, การใช้ token + งบของ key, ความปลอดภัย, เปิดพร้อม Windows / tray, อัปเดต |
+| Provider ต่อบอท | ค่าเริ่มต้น Gateway (LiteLLM) · หรือ Cursor Agent (ACP) / Claude Code (CLI) แบบ OpenBot |
 
 ปิดหน้าต่างแล้วแอปย่อลง tray (เมนู: เปิด, หยุดบอททั้งหมด, ออก) — ปิดได้ที่ ตั้งค่า › การเริ่มต้นและ tray
 
@@ -88,6 +89,7 @@ Windows Credential Manager: "BotAsk/LiteLLM Gateway" (virtual key)
 - เครื่องมือ DocAsk ใช้ได้เมื่อมี `docask-cli.exe` อยู่ข้าง `DocAsk.exe` เท่านั้น
 - CaseAsk ยังไม่เชื่อมต่อ
 - RDP: ใช้ IronRDP แบบไม่มีหน้าจอ (พิมพ์คำสั่งผ่าน Win+R + คลิปบอร์ด) · ต้องล็อกอินเดสก์ท็อปได้ · ทดสอบโดยไม่ต่อเครื่องจริงตั้ง `BOTASK_RDP_MOCK=1`
+- Provider Cursor/Claude: ต้องติดตั้ง `cursor-agent` หรือ `claude` ในเครื่อง · เครื่องมือของ CLI ไม่ผ่านระบบอนุมัติของ BotAsk
 
 ## โครงสร้างโค้ด
 
