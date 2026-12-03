@@ -6,9 +6,10 @@ use ask_core::{AppError, AppResult};
 use serde::Serialize;
 use serde_json::Value;
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use crate::state::emit;
 use tauri::AppHandle;
@@ -37,14 +38,13 @@ pub struct CursorAuthStatus {
 
 fn open_browser_now(url: &str) {
     // Cursor login URLs contain `&` — never pass them unquoted to `cmd /C start`.
+    // Do not use explorer.exe: it treats https URLs as shell paths/search, not a browser open.
     #[cfg(windows)]
     {
-        // Prefer APIs that keep query-string ampersands intact.
-        let _ = Command::new("explorer.exe").arg(url).spawn();
         let _ = Command::new("rundll32.exe")
             .args(["url.dll,FileProtocolHandler", url])
             .spawn();
-        let escaped = url.replace("'", "''");
+        let escaped = url.replace('\'', "''");
         let _ = Command::new("powershell.exe")
             .args([
                 "-NoProfile",
@@ -65,42 +65,72 @@ fn open_browser_now(url: &str) {
     }
 }
 
-fn run_cursor_capture(bin: &Path, args: &[&str], timeout: Duration) -> AppResult<String> {
-    let mut child = spawn_cursor_cmd(bin, args)?;
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-    let deadline = Instant::now() + timeout;
-    let mut log = String::new();
-    let mut readers: Vec<Box<dyn BufRead + Send>> = Vec::new();
+/// Read one pipe on its own thread so an idle stderr cannot block stdout (and vice versa).
+fn spawn_line_reader(stream: impl Read + Send + 'static, tx: mpsc::Sender<String>) {
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            match reader.read_line(&mut line) {
+                Ok(0) => break,
+                Ok(_) => {
+                    if tx.send(line.clone()).is_err() {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+    });
+}
+
+/// Merge stdout/stderr lines without cross-blocking reads.
+fn spawn_merged_lines(
+    stdout: Option<impl Read + Send + 'static>,
+    stderr: Option<impl Read + Send + 'static>,
+) -> mpsc::Receiver<String> {
+    let (tx, rx) = mpsc::channel();
     if let Some(out) = stdout {
-        readers.push(Box::new(BufReader::new(out)));
+        spawn_line_reader(out, tx.clone());
     }
     if let Some(err) = stderr {
-        readers.push(Box::new(BufReader::new(err)));
+        spawn_line_reader(err, tx);
+    } else {
+        drop(tx);
     }
-    let mut line = String::new();
+    rx
+}
+
+fn run_cursor_capture(bin: &Path, args: &[&str], timeout: Duration) -> AppResult<String> {
+    let mut child = spawn_cursor_cmd(bin, args)?;
+    let lines = spawn_merged_lines(child.stdout.take(), child.stderr.take());
+    let deadline = Instant::now() + timeout;
+    let mut log = String::new();
     loop {
-        let mut progressed = false;
-        for r in readers.iter_mut() {
-            line.clear();
-            match r.read_line(&mut line) {
-                Ok(0) => {}
-                Ok(_) => {
-                    progressed = true;
-                    log.push_str(&line);
-                }
-                Err(_) => {}
+        let wait = deadline.saturating_duration_since(Instant::now()).min(Duration::from_millis(80));
+        match lines.recv_timeout(wait) {
+            Ok(line) => log.push_str(&line),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                // Pipes done — poll the process without spinning.
+                std::thread::sleep(Duration::from_millis(20));
             }
         }
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(_)) => {
+                while let Ok(line) = lines.try_recv() {
+                    log.push_str(&line);
+                }
+                break;
+            }
             Ok(None) => {
                 if Instant::now() > deadline {
                     let _ = child.kill();
+                    while let Ok(line) = lines.try_recv() {
+                        log.push_str(&line);
+                    }
                     break;
-                }
-                if !progressed {
-                    std::thread::sleep(Duration::from_millis(50));
                 }
             }
             Err(_) => break,
@@ -415,43 +445,44 @@ pub async fn cursor_login(app: AppHandle) -> AppResult<CursorSetupResult> {
                 return;
             }
         };
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
-        let mut readers: Vec<Box<dyn BufRead + Send>> = Vec::new();
-        if let Some(out) = stdout {
-            readers.push(Box::new(BufReader::new(out)));
-        }
-        if let Some(err) = stderr {
-            readers.push(Box::new(BufReader::new(err)));
-        }
+        let lines = spawn_merged_lines(child.stdout.take(), child.stderr.take());
         let mut log = String::new();
-        let mut line = String::new();
         let mut sent_url = false;
         let deadline = Instant::now() + Duration::from_secs(300);
         while Instant::now() < deadline {
-            let mut progressed = false;
-            for r in readers.iter_mut() {
-                line.clear();
-                match r.read_line(&mut line) {
-                    Ok(0) => {}
-                    Ok(_) => {
-                        progressed = true;
+            let wait = deadline.saturating_duration_since(Instant::now()).min(Duration::from_millis(80));
+            match lines.recv_timeout(wait) {
+                Ok(line) => {
+                    log.push_str(&line);
+                    if !sent_url {
+                        if let Some(u) = extract_https_url(&line) {
+                            open_browser_now(&u);
+                            // Push to UI immediately (do not wait for the invoke to return).
+                            emit(&app_bg, "cursor-login-url", &u);
+                            let _ = url_tx.send(Ok(u));
+                            sent_url = true;
+                        }
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    // Login waits on the browser after printing the URL — don't spin.
+                    std::thread::sleep(Duration::from_millis(80));
+                }
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    while let Ok(line) = lines.try_recv() {
                         log.push_str(&line);
                         if !sent_url {
                             if let Some(u) = extract_https_url(&line) {
                                 open_browser_now(&u);
-                                // Push to UI immediately (do not wait for the invoke to return).
                                 emit(&app_bg, "cursor-login-url", &u);
                                 let _ = url_tx.send(Ok(u));
                                 sent_url = true;
                             }
                         }
                     }
-                    Err(_) => {}
-                }
-            }
-            match child.try_wait() {
-                Ok(Some(status)) => {
                     if !sent_url {
                         if status.success() {
                             let _ = url_tx.send(Ok(String::new()));
@@ -461,11 +492,7 @@ pub async fn cursor_login(app: AppHandle) -> AppResult<CursorSetupResult> {
                     }
                     return;
                 }
-                Ok(None) => {
-                    if !progressed {
-                        std::thread::sleep(Duration::from_millis(80));
-                    }
-                }
+                Ok(None) => {}
                 Err(e) => {
                     if !sent_url {
                         send_err(format!("รอ login ไม่ได้: {e}"));
