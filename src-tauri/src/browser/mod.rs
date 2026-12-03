@@ -122,7 +122,7 @@ impl Browser {
                 return Ok(b);
             }
         }
-        let _ = kill_pid_tree(root_pid);
+        kill_pid_tree(root_pid);
         Err(AppError::new("chrome", "Chrome ไม่เปิด DevTools ภายใน 15 วินาที"))
     }
 

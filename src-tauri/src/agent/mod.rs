@@ -966,7 +966,7 @@ fn has_images(msgs: &[Value]) -> bool {
 
 /// No OCR text for an image, or too little to stand in for the picture.
 fn ocr_too_short(t: Option<&String>) -> bool {
-    t.map_or(true, |t| t.trim().chars().count() < 40)
+    t.is_none_or(|t| t.trim().chars().count() < 40)
 }
 
 /// OCR text of every image attached in this chat, done once and kept in the message's meta

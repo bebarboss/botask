@@ -275,7 +275,7 @@ pub fn ocr(img: &image::RgbaImage, ox: i32, oy: i32) -> AppResult<(Vec<OcrWord>,
         return Err(AppError::new("ocr", "ภาพใหญ่เกินที่ OCR รับได้"));
     }
     let mut bgra = img.as_raw().clone();
-    for px in bgra.chunks_exact_mut(4) {
+    for px in bgra.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
     let dw = DataWriter::new().map_err(we)?;

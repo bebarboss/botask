@@ -59,34 +59,31 @@ fn run_blocking(
         cmd.current_dir(dir);
     }
     let mut child = cmd.spawn().map_err(|e| AppError::new("cursor", format!("เปิด cursor-agent ไม่ได้: {e}")))?;
-    let mut stdin = child.stdin.take().ok_or_else(|| AppError::new("cursor", "ไม่มี stdin"))?;
+    let stdin = child.stdin.take().ok_or_else(|| AppError::new("cursor", "ไม่มี stdin"))?;
     let stdout = child.stdout.take().ok_or_else(|| AppError::new("cursor", "ไม่มี stdout"))?;
-    let mut reader = BufReader::new(stdout);
-    let mut next_id = 1u64;
-    let mut line = String::new();
+    let mut wire = AcpWire {
+        stdin,
+        reader: BufReader::new(stdout),
+        line: String::new(),
+        next_id: 1,
+        cancel,
+    };
 
-    let init = rpc(
-        &mut stdin,
-        &mut reader,
-        &mut line,
-        &mut next_id,
+    let _ = wire.rpc(
         "initialize",
         json!({
             "protocolVersion": 1,
             "clientInfo": { "name": "BotAsk", "version": env!("CARGO_PKG_VERSION") },
             "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false } }
         }),
-        cancel,
         Duration::from_secs(30),
     )?;
-    let _ = init;
 
-    // Some Cursor builds want an explicit authenticated session; ignore soft failures.
     let mut new_params = json!({ "cwd": cwd.map(|p| p.to_string_lossy().to_string()).unwrap_or_default(), "mcpServers": [] });
     if let Some(m) = model.filter(|m| !m.is_empty()) {
         new_params["model"] = json!(m);
     }
-    let session = rpc(&mut stdin, &mut reader, &mut line, &mut next_id, "session/new", new_params, cancel, Duration::from_secs(60))?;
+    let session = wire.rpc("session/new", new_params, Duration::from_secs(60))?;
     let session_id = session
         .get("sessionId")
         .or_else(|| session.get("session_id"))
@@ -98,9 +95,7 @@ fn run_blocking(
         "sessionId": session_id,
         "prompt": [{ "type": "text", "text": prompt }]
     });
-    write_req(&mut stdin, next_id, "session/prompt", prompt_params)?;
-    let prompt_id = next_id;
-    next_id += 1;
+    let prompt_id = wire.write_req("session/prompt", prompt_params)?;
 
     let mut text = String::new();
     let deadline = Instant::now() + Duration::from_secs(600);
@@ -113,25 +108,16 @@ fn run_blocking(
             let _ = child.kill();
             return Err(AppError::new("cursor_timeout", "Cursor Agent ไม่ตอบใน 10 นาที"));
         }
-        line.clear();
-        // Blocking read with short polls via set_read_timeout is awkward on pipes; read line-by-line.
-        match reader.read_line(&mut line) {
-            Ok(0) => {
+        let msg = match wire.read_msg() {
+            Ok(Some(m)) => m,
+            Ok(None) => {
                 let _ = child.kill();
                 return Err(AppError::new("cursor", "cursor-agent ปิด stdout กลางคัน"));
             }
-            Ok(_) => {}
             Err(e) => {
                 let _ = child.kill();
-                return Err(AppError::new("cursor", format!("อ่าน ACP ไม่ได้: {e}")));
+                return Err(e);
             }
-        }
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let Ok(msg) = serde_json::from_str::<Value>(trimmed) else {
-            continue;
         };
         if msg.get("method").and_then(|m| m.as_str()) == Some("session/update") {
             if let Some(chunk) = extract_text_delta(&msg["params"]) {
@@ -147,7 +133,6 @@ fn run_blocking(
                 let _ = child.kill();
                 return Err(AppError::new("cursor", format!("session/prompt: {err}")));
             }
-            // Final result may include leftover text.
             if let Some(chunk) = extract_text_delta(&msg["result"]) {
                 if !chunk.is_empty() {
                     let _ = delta_tx.send(chunk.clone());
@@ -158,7 +143,11 @@ fn run_blocking(
         }
     }
 
-    let _ = writeln!(stdin, r#"{{"jsonrpc":"2.0","id":{next_id},"method":"session/cancel","params":{{"sessionId":"{session_id}"}}}}"#);
+    let _ = writeln!(
+        wire.stdin,
+        r#"{{"jsonrpc":"2.0","id":{},"method":"session/cancel","params":{{"sessionId":"{}"}}}}"#,
+        wire.next_id, session_id
+    );
     let _ = child.kill();
     let _ = child.wait();
     if text.trim().is_empty() {
@@ -167,58 +156,65 @@ fn run_blocking(
     Ok(CursorTurn { text })
 }
 
-fn write_req(stdin: &mut impl Write, id: u64, method: &str, params: Value) -> AppResult<()> {
-    let msg = json!({"jsonrpc":"2.0","id": id, "method": method, "params": params});
-    writeln!(stdin, "{msg}").map_err(|e| AppError::new("cursor", format!("เขียน ACP ไม่ได้: {e}")))?;
-    stdin.flush().map_err(|e| AppError::new("cursor", format!("flush: {e}")))?;
-    Ok(())
+struct AcpWire<'a, W: Write, R: BufRead> {
+    stdin: W,
+    reader: R,
+    line: String,
+    next_id: u64,
+    cancel: &'a CancellationToken,
 }
 
-fn rpc(
-    stdin: &mut impl Write,
-    reader: &mut impl BufRead,
-    line: &mut String,
-    next_id: &mut u64,
-    method: &str,
-    params: Value,
-    cancel: &CancellationToken,
-    timeout: Duration,
-) -> AppResult<Value> {
-    let id = *next_id;
-    *next_id += 1;
-    write_req(stdin, id, method, params)?;
-    let deadline = Instant::now() + timeout;
-    loop {
-        if cancel.is_cancelled() {
-            return Err(AppError::cancelled());
+impl<W: Write, R: BufRead> AcpWire<'_, W, R> {
+    fn write_req(&mut self, method: &str, params: Value) -> AppResult<u64> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let msg = json!({"jsonrpc":"2.0","id": id, "method": method, "params": params});
+        writeln!(self.stdin, "{msg}").map_err(|e| AppError::new("cursor", format!("เขียน ACP ไม่ได้: {e}")))?;
+        self.stdin.flush().map_err(|e| AppError::new("cursor", format!("flush: {e}")))?;
+        Ok(id)
+    }
+
+    fn read_msg(&mut self) -> AppResult<Option<Value>> {
+        loop {
+            self.line.clear();
+            match self.reader.read_line(&mut self.line) {
+                Ok(0) => return Ok(None),
+                Ok(_) => {}
+                Err(e) => return Err(AppError::new("cursor", format!("อ่าน ACP ไม่ได้: {e}"))),
+            }
+            let trimmed = self.line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Ok(msg) = serde_json::from_str::<Value>(trimmed) {
+                return Ok(Some(msg));
+            }
         }
-        if Instant::now() > deadline {
-            return Err(AppError::new("cursor_timeout", format!("{method} หมดเวลา")));
+    }
+
+    fn rpc(&mut self, method: &str, params: Value, timeout: Duration) -> AppResult<Value> {
+        let id = self.write_req(method, params)?;
+        let deadline = Instant::now() + timeout;
+        loop {
+            if self.cancel.is_cancelled() {
+                return Err(AppError::cancelled());
+            }
+            if Instant::now() > deadline {
+                return Err(AppError::new("cursor_timeout", format!("{method} หมดเวลา")));
+            }
+            let msg = self.read_msg()?.ok_or_else(|| AppError::new("cursor", format!("{method}: process ปิด")))?;
+            // Drain notifications while waiting for this id.
+            if msg.get("method").is_some() && msg.get("id").is_none() {
+                continue;
+            }
+            if msg.get("id").and_then(|i| i.as_u64()) != Some(id) {
+                continue;
+            }
+            if let Some(err) = msg.get("error") {
+                return Err(AppError::new("cursor", format!("{method}: {err}")));
+            }
+            return Ok(msg.get("result").cloned().unwrap_or(json!({})));
         }
-        line.clear();
-        match reader.read_line(line) {
-            Ok(0) => return Err(AppError::new("cursor", format!("{method}: process ปิด"))),
-            Ok(_) => {}
-            Err(e) => return Err(AppError::new("cursor", format!("อ่าน: {e}"))),
-        }
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let Ok(msg) = serde_json::from_str::<Value>(trimmed) else {
-            continue;
-        };
-        // Drain notifications while waiting for this id.
-        if msg.get("method").is_some() && msg.get("id").is_none() {
-            continue;
-        }
-        if msg.get("id").and_then(|i| i.as_u64()) != Some(id) {
-            continue;
-        }
-        if let Some(err) = msg.get("error") {
-            return Err(AppError::new("cursor", format!("{method}: {err}")));
-        }
-        return Ok(msg.get("result").cloned().unwrap_or(json!({})));
     }
 }
 
