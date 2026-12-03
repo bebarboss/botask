@@ -10,6 +10,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use crate::state::emit;
 use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 use zip::ZipArchive;
@@ -38,6 +39,11 @@ fn open_browser_now(url: &str) {
     // Cursor login URLs contain `&` — never pass them unquoted to `cmd /C start`.
     #[cfg(windows)]
     {
+        // Prefer APIs that keep query-string ampersands intact.
+        let _ = Command::new("explorer.exe").arg(url).spawn();
+        let _ = Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", url])
+            .spawn();
         let escaped = url.replace("'", "''");
         let _ = Command::new("powershell.exe")
             .args([
@@ -396,6 +402,7 @@ pub async fn cursor_login(app: AppHandle) -> AppResult<CursorSetupResult> {
 
     let bin_path = bin.path.clone();
     let (url_tx, url_rx) = std::sync::mpsc::sync_channel::<Result<String, String>>(1);
+    let app_bg = app.clone();
 
     std::thread::spawn(move || {
         let send_err = |m: String| {
@@ -433,6 +440,8 @@ pub async fn cursor_login(app: AppHandle) -> AppResult<CursorSetupResult> {
                         if !sent_url {
                             if let Some(u) = extract_https_url(&line) {
                                 open_browser_now(&u);
+                                // Push to UI immediately (do not wait for the invoke to return).
+                                emit(&app_bg, "cursor-login-url", &u);
                                 let _ = url_tx.send(Ok(u));
                                 sent_url = true;
                             }

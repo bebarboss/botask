@@ -85,8 +85,12 @@ export default function SettingsPage({ section }: { section?: string }) {
     const u = listen<{ downloaded: number; total?: number; done: boolean }>("update-progress", (e) =>
       setUpdating(e.payload.done ? "กำลังติดตั้ง…" : e.payload.total ? `ดาวน์โหลด ${Math.round((e.payload.downloaded / e.payload.total) * 100)}%` : "กำลังดาวน์โหลด…"),
     );
+    const loginUrl = listen<string>("cursor-login-url", (e) => {
+      if (e.payload) setCursorLoginUrl(e.payload);
+    });
     return () => {
       u.then((f) => f());
+      loginUrl.then((f) => f());
     };
   }, []);
 
