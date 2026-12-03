@@ -19,5 +19,8 @@ jobs:
       - name: Fetch llama.cpp runtime (OCR sidecar, pinned + SHA-256)
         shell: pwsh
         run: ./scripts/fetch-llama.ps1
+      - name: Build RDP sidecar (Tauri externalBin)
+        shell: pwsh
+        run: ./scripts/build-rdp-sidecar.ps1 -Profile release
       - run: npm run build
       - run: cargo clippy --workspace -- -D warnings
