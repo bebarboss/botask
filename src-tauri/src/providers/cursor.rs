@@ -1,11 +1,13 @@
 //! Cursor Agent over ACP (`cursor-agent acp`) — NDJSON JSON-RPC on stdio.
 
-use super::cli::{find_binary, looks_like_cmd, ProviderKind};
+use super::cli::looks_like_cmd;
+use super::cursor_setup;
 use ask_core::{AppError, AppResult, CancellationToken};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use tauri::AppHandle;
 
 pub struct CursorTurn {
     pub text: String,
@@ -13,14 +15,18 @@ pub struct CursorTurn {
 
 /// Run one ACP prompt and collect assistant text. Streams deltas on `delta_tx`.
 pub async fn run_prompt(
+    app: &AppHandle,
     prompt: &str,
     model: Option<&str>,
     cwd: Option<&std::path::Path>,
     cancel: &CancellationToken,
     delta_tx: std::sync::mpsc::Sender<String>,
 ) -> AppResult<CursorTurn> {
-    let bin = find_binary(ProviderKind::Cursor).ok_or_else(|| {
-        AppError::new("no_cursor", "ไม่พบ cursor-agent — ติดตั้ง Cursor CLI แล้วตั้ง PATH หรือเปิดใหม่")
+    let bin = cursor_setup::resolve_cursor(app).ok_or_else(|| {
+        AppError::new(
+            "no_cursor",
+            "ไม่พบ cursor-agent — เปิดรายละเอียดบอทแล้วกด「ติดตั้งและเข้าสู่ระบบ Cursor」",
+        )
     })?;
     let prompt = prompt.to_string();
     let model = model.map(str::to_string);

@@ -453,6 +453,16 @@ const handlers: Record<string, (a: Args) => unknown> = {
     cursor: { id: "cursor", label: "Cursor Agent", found: false, path: null, detail: "mock" },
     claude: { id: "claude", label: "Claude Code", found: false, path: null, detail: "mock" },
   }),
+  cursor_ensure: () => ({
+    status: { id: "cursor", label: "Cursor Agent", found: true, path: "mock\\cursor-agent.cmd", detail: "พบ CLI" },
+    detail: "โหมดตัวอย่าง — ไม่ได้ดาวน์โหลดจริง",
+    verificationUrl: null,
+  }),
+  cursor_login: () => ({
+    status: { id: "cursor", label: "Cursor Agent", found: true, path: "mock\\cursor-agent.cmd", detail: "พบ CLI" },
+    detail: "โหมดตัวอย่าง — เปิดลิงก์จำลอง",
+    verificationUrl: "https://cursor.com/loginDeepControl?mode=login&redirectTarget=cli",
+  }),
   web_sites: () => settings.webSites.map((w, i) => ({ ...w, status: ["ok", "ok", "expired", "none"][i] ?? "none" })),
   set_web_allowlist_only: (a) => ((settings.webAllowlistOnly = a.on), settings),
   mcp_list: () => [],

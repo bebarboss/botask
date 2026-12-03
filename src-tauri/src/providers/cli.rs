@@ -122,12 +122,15 @@ fn windows_fallback_dirs(kind: ProviderKind) -> Vec<PathBuf> {
     match kind {
         ProviderKind::Cursor => {
             if let Some(l) = &local {
+                // OpenBot path: %LOCALAPPDATA%\cursor-agent\cursor-agent.cmd
                 dirs.push(l.join("cursor-agent"));
                 dirs.push(l.join("Programs").join("cursor"));
                 dirs.push(l.join("Programs").join("Cursor"));
+                dirs.push(l.join("BotAsk").join("providers").join("cursor"));
             }
             if let Some(u) = &user {
                 dirs.push(u.join("AppData").join("Local").join("cursor-agent"));
+                dirs.push(u.join(".local").join("bin"));
             }
         }
         ProviderKind::Claude => {

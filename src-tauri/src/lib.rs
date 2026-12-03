@@ -223,6 +223,8 @@ pub fn run() {
             mcp::mcp_set_http_allowlist,
             cmd_browser::hide_bot_chrome,
             providers::providers_status,
+            providers::cursor_setup::cursor_ensure,
+            providers::cursor_setup::cursor_login,
             rdp::rdp_list_hosts,
             rdp::rdp_save_host,
             rdp::rdp_delete_host,

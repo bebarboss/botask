@@ -293,9 +293,11 @@
 - **gateway**: วงเดิมผ่าน `llm.rs` + เครื่องมือ BotAsk + `approval::gate`
 - **cursor**: สปอว์น `cursor-agent acp` (JSON-RPC NDJSON) · `session/new` + `session/prompt` · สตรีมข้อความกลับแชท
 - **claude**: สปอว์น `claude -p --output-format stream-json` · สตรีมข้อความกลับแชท
-- CLI หาจาก PATH + โฟลเดอร์ติดตั้ง Windows ทั่วไป · คำสั่ง `providers_status` สำหรับ UI
+- CLI หาจาก PATH + โฟลเดอร์ติดตั้ง Windows ทั่วไป + แพ็กเกจที่ BotAsk ติดตั้งเอง (`data_dir/providers/cursor`)
+- **ติดตั้ง/ล็อกอิน Cursor (แบบ OpenBot):** `cursor_ensure` ดึง ZIP จาก ACP registry → `downloads.cursor.com/lab` · `cursor_login` รัน `cursor-agent login` + เปิดลิงก์ในเบราว์เซอร์ · ปุ่มในหน้ารายละเอียดบอท
+- คำสั่ง `providers_status` สำหรับ UI
 - **เครื่องมือ:** อยู่ฝั่ง CLI (ไม่ผ่าน registry/`approval::gate` ของ BotAsk) — จดไว้ชัดใน UI หน้ารายละเอียดบอท
-- ข้อยกเว้น network: โปรเซสลูก Cursor/Claude ออกเน็ตตามที่ผู้ใช้ล็อกอินไว้ใน CLI นั้น (คล้าย Chrome ของบอท)
+- ข้อยกเว้น network: ดาวน์โหลด Cursor CLI + โปรเซสลูก Cursor/Claude ออกเน็ตตามที่ผู้ใช้ล็อกอินไว้ใน CLI นั้น (คล้าย Chrome ของบอท)
 
 ## Chrome ของบอท — เบื้องหลัง
 - ค่าเริ่มต้น: เปิดด้วย `--start-minimized` + CDP `windowState=minimized` (บอททำงาน CDP ได้โดยไม่โผล่หน้าต่าง)

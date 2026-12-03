@@ -2,7 +2,7 @@ import { ReactNode, useEffect, useState } from "react";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { Star, Trash2, X } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
-import { Bot, botApi, errMsg, Memory, Mode, QueueJob, ToolInfo, toolApi } from "../lib/api";
+import { Bot, botApi, errMsg, Memory, Mode, providersApi, ProviderStatus, QueueJob, ToolInfo, toolApi } from "../lib/api";
 import { useApp } from "../lib/store";
 import { Avatar } from "../components/Avatar";
 import { COLORS } from "../components/NewBotDialog";
@@ -48,6 +48,8 @@ export default function BotDetails({ botId, routines }: { botId: string; routine
   const [role, setRole] = useState("");
   const [domain, setDomain] = useState("");
   const [editing, setEditing] = useState(false);
+  const [cursorStatus, setCursorStatus] = useState<ProviderStatus | null>(null);
+  const [cursorBusy, setCursorBusy] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const [memories, setMemories] = useState<Memory[]>([]);
   const [queue, setQueue] = useState<QueueJob[]>([]);
@@ -76,6 +78,7 @@ export default function BotDetails({ botId, routines }: { botId: string; routine
     toolApi.list().then(setTools);
     loadMemories(botId);
     loadQueue(botId);
+    providersApi.status().then((s) => setCursorStatus(s.cursor)).catch(() => setCursorStatus(null));
     const sub = listen<string>("queue-changed", (e) => {
       if (e.payload === botId) loadQueue(botId);
     });
@@ -83,6 +86,19 @@ export default function BotDetails({ botId, routines }: { botId: string; routine
       sub.then((u) => u());
     };
   }, [botId]);
+
+  async function setupCursor() {
+    setCursorBusy(true);
+    try {
+      const r = await providersApi.loginCursor();
+      setCursorStatus(r.status);
+      toast(r.detail);
+    } catch (e) {
+      toast(errMsg(e));
+    } finally {
+      setCursorBusy(false);
+    }
+  }
 
   async function persist(next: Bot) {
     try {
@@ -238,6 +254,18 @@ export default function BotDetails({ botId, routines }: { botId: string; routine
               <span className="small dim">ใช้ CLI ของผู้ให้บริการ · เครื่องมืออยู่ฝั่ง CLI (ไม่ผ่าน approval ของ BotAsk)</span>
             )}
           </div>
+          {(bot.provider || "gateway") === "cursor" && (
+            <div className="col" style={{ gap: 8, paddingTop: 8 }}>
+              <span className="small dim">
+                {cursorStatus?.found
+                  ? `Cursor CLI: ${cursorStatus.path || "พบแล้ว"}`
+                  : "ยังไม่มี Cursor CLI ในเครื่อง — ติดตั้งและล็อกอินแบบ OpenBot ก่อนใช้งาน"}
+              </span>
+              <button className="btn sm primary" style={{ alignSelf: "flex-start" }} disabled={cursorBusy} onClick={setupCursor}>
+                {cursorBusy ? "กำลังติดตั้ง / เข้าสู่ระบบ…" : cursorStatus?.found ? "เข้าสู่ระบบ Cursor" : "ติดตั้งและเข้าสู่ระบบ Cursor"}
+              </button>
+            </div>
+          )}
         </section>
 
         <section className="section" style={{ gap: 4 }}>

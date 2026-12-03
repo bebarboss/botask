@@ -80,7 +80,7 @@ pub async fn run_provider_task(
     });
 
     let text = match kind {
-        ProviderKind::Cursor => cursor::run_prompt(&prompt, model, cwd, cancel, delta_tx).await?.text,
+        ProviderKind::Cursor => cursor::run_prompt(app, &prompt, model, cwd, cancel, delta_tx).await?.text,
         ProviderKind::Claude => claude::run_prompt(&prompt, model, cwd, cancel, delta_tx).await?.text,
         ProviderKind::Gateway => unreachable!(),
     };

@@ -5,6 +5,7 @@
 mod claude;
 mod cli;
 mod cursor;
+pub mod cursor_setup;
 mod run;
 
 pub use cli::{discover, ProviderKind, ProviderStatus};
@@ -12,6 +13,7 @@ pub use run::run_provider_task;
 
 use ask_core::{AppError, AppResult};
 use serde::Serialize;
+use tauri::AppHandle;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,9 +23,19 @@ pub struct ProvidersStatus {
 }
 
 #[tauri::command]
-pub fn providers_status() -> ProvidersStatus {
+pub fn providers_status(app: AppHandle) -> ProvidersStatus {
+    let cursor = match cursor_setup::resolve_cursor(&app) {
+        Some(b) => ProviderStatus {
+            id: "cursor".into(),
+            label: ProviderKind::Cursor.label().into(),
+            found: true,
+            path: Some(b.path.display().to_string()),
+            detail: "พบ CLI".into(),
+        },
+        None => discover(ProviderKind::Cursor),
+    };
     ProvidersStatus {
-        cursor: discover(ProviderKind::Cursor),
+        cursor,
         claude: discover(ProviderKind::Claude),
     }
 }
