@@ -22,6 +22,83 @@ pub struct CursorSetupResult {
     pub status: ProviderStatus,
     pub detail: String,
     pub verification_url: Option<String>,
+    pub logged_in: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CursorAuthStatus {
+    pub installed: bool,
+    pub logged_in: bool,
+    pub path: Option<String>,
+    pub detail: String,
+}
+
+fn open_browser_now(url: &str) {
+    #[cfg(windows)]
+    {
+        let _ = Command::new("cmd.exe").args(["/C", "start", "", url]).spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = Command::new("open").arg(url).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = Command::new("xdg-open").arg(url).spawn();
+    }
+}
+
+fn run_cursor_capture(bin: &Path, args: &[&str], timeout: Duration) -> AppResult<String> {
+    let mut child = spawn_cursor_cmd(bin, args)?;
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let deadline = Instant::now() + timeout;
+    let mut log = String::new();
+    let mut readers: Vec<Box<dyn BufRead + Send>> = Vec::new();
+    if let Some(out) = stdout {
+        readers.push(Box::new(BufReader::new(out)));
+    }
+    if let Some(err) = stderr {
+        readers.push(Box::new(BufReader::new(err)));
+    }
+    let mut line = String::new();
+    loop {
+        let mut progressed = false;
+        for r in readers.iter_mut() {
+            line.clear();
+            match r.read_line(&mut line) {
+                Ok(0) => {}
+                Ok(_) => {
+                    progressed = true;
+                    log.push_str(&line);
+                }
+                Err(_) => {}
+            }
+        }
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if Instant::now() > deadline {
+                    let _ = child.kill();
+                    break;
+                }
+                if !progressed {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    Ok(log)
+}
+
+fn parse_logged_in(text: &str) -> bool {
+    let t = text.to_ascii_lowercase();
+    if t.contains("not logged in") || t.contains("unauthenticated") || t.trim().is_empty() {
+        return false;
+    }
+    t.contains("logged in") || t.contains("@") || t.contains("email") || t.contains("account")
 }
 
 pub fn managed_bin(app: &AppHandle) -> PathBuf {
@@ -149,10 +226,16 @@ async fn download_to(url: &str, path: &Path) -> AppResult<()> {
 #[tauri::command]
 pub async fn cursor_ensure(app: AppHandle) -> AppResult<CursorSetupResult> {
     if let Some(bin) = resolve_cursor(&app) {
+        let logged_in = auth_logged_in(&bin.path);
         return Ok(CursorSetupResult {
             status: status_from_bin(&bin),
-            detail: "พบ Cursor CLI แล้ว".into(),
+            detail: if logged_in {
+                "พบ Cursor CLI และเข้าสู่ระบบแล้ว".into()
+            } else {
+                "พบ Cursor CLI แล้ว — ยังไม่ได้เข้าสู่ระบบ".into()
+            },
             verification_url: None,
+            logged_in,
         });
     }
 
@@ -181,8 +264,44 @@ pub async fn cursor_ensure(app: AppHandle) -> AppResult<CursorSetupResult> {
     let bin = find_managed(&app).ok_or_else(|| AppError::new("cursor_install", "ติดตั้งแล้วแต่ไม่พบ cursor-agent"))?;
     Ok(CursorSetupResult {
         status: status_from_bin(&bin),
-        detail: format!("ติดตั้ง Cursor CLI แล้ว ({})", agent.get("version").and_then(|v| v.as_str()).unwrap_or("?")),
+        detail: format!("ติดตั้ง Cursor CLI แล้ว ({}) — กดเข้าสู่ระบบต่อ", agent.get("version").and_then(|v| v.as_str()).unwrap_or("?")),
         verification_url: None,
+        logged_in: false,
+    })
+}
+
+fn auth_logged_in(bin: &Path) -> bool {
+    run_cursor_capture(bin, &["status"], Duration::from_secs(20))
+        .ok()
+        .is_some_and(|t| parse_logged_in(&t))
+}
+
+/// CLI install + login state for Settings.
+#[tauri::command]
+pub async fn cursor_auth_status(app: AppHandle) -> AppResult<CursorAuthStatus> {
+    let Some(bin) = resolve_cursor(&app) else {
+        return Ok(CursorAuthStatus {
+            installed: false,
+            logged_in: false,
+            path: None,
+            detail: "ยังไม่มี Cursor CLI — กดติดตั้งก่อน".into(),
+        });
+    };
+    let path = bin.path.clone();
+    let text = tokio::task::spawn_blocking(move || run_cursor_capture(&path, &["status"], Duration::from_secs(20)))
+        .await
+        .map_err(|e| AppError::new("cursor_status", format!("thread: {e}")))??;
+    let logged_in = parse_logged_in(&text);
+    Ok(CursorAuthStatus {
+        installed: true,
+        logged_in,
+        path: Some(bin.path.display().to_string()),
+        detail: if logged_in {
+            let one = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("เข้าสู่ระบบแล้ว");
+            one.to_string()
+        } else {
+            "ยังไม่ได้เข้าสู่ระบบ Cursor".into()
+        },
     })
 }
 
@@ -240,21 +359,29 @@ fn extract_https_url(text: &str) -> Option<String> {
     None
 }
 
-/// Install if needed, then `cursor-agent login` and open the verification URL.
+/// Install if needed, then `cursor-agent login`. Opens the browser as soon as the link appears,
+/// returns to the UI without waiting for the full browser confirmation (user taps ทดสอบ after).
 #[tauri::command]
 pub async fn cursor_login(app: AppHandle) -> AppResult<CursorSetupResult> {
     let ensured = cursor_ensure(app.clone()).await?;
     let bin = resolve_cursor(&app).ok_or_else(|| AppError::new("cursor_login", "ยังไม่มี cursor-agent"))?;
 
     let bin_path = bin.path.clone();
-    let result = tokio::task::spawn_blocking(move || -> AppResult<(Option<String>, String)> {
-        let mut child = spawn_cursor_cmd(&bin_path, &["login"])?;
+    let (url_tx, url_rx) = std::sync::mpsc::sync_channel::<Result<String, String>>(1);
+
+    std::thread::spawn(move || {
+        let send_err = |m: String| {
+            let _ = url_tx.send(Err(m));
+        };
+        let mut child = match spawn_cursor_cmd(&bin_path, &["login"]) {
+            Ok(c) => c,
+            Err(e) => {
+                send_err(e.message);
+                return;
+            }
+        };
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
-        let mut url: Option<String> = None;
-        let mut log = String::new();
-        let deadline = Instant::now() + Duration::from_secs(180);
-
         let mut readers: Vec<Box<dyn BufRead + Send>> = Vec::new();
         if let Some(out) = stdout {
             readers.push(Box::new(BufReader::new(out)));
@@ -262,9 +389,10 @@ pub async fn cursor_login(app: AppHandle) -> AppResult<CursorSetupResult> {
         if let Some(err) = stderr {
             readers.push(Box::new(BufReader::new(err)));
         }
-
-        // Poll lines until we see a URL or the process exits.
+        let mut log = String::new();
         let mut line = String::new();
+        let mut sent_url = false;
+        let deadline = Instant::now() + Duration::from_secs(300);
         while Instant::now() < deadline {
             let mut progressed = false;
             for r in readers.iter_mut() {
@@ -274,76 +402,75 @@ pub async fn cursor_login(app: AppHandle) -> AppResult<CursorSetupResult> {
                     Ok(_) => {
                         progressed = true;
                         log.push_str(&line);
-                        if url.is_none() {
-                            url = extract_https_url(&line);
+                        if !sent_url {
+                            if let Some(u) = extract_https_url(&line) {
+                                open_browser_now(&u);
+                                let _ = url_tx.send(Ok(u));
+                                sent_url = true;
+                            }
                         }
                     }
                     Err(_) => {}
                 }
             }
-            if url.is_some() {
-                break;
-            }
             match child.try_wait() {
                 Ok(Some(status)) => {
-                    if !status.success() && url.is_none() {
-                        return Err(AppError::new(
-                            "cursor_login",
-                            format!("login ล้มเหลว: {}", log.chars().take(400).collect::<String>()),
-                        ));
+                    if !sent_url {
+                        if status.success() {
+                            let _ = url_tx.send(Ok(String::new()));
+                        } else {
+                            send_err(format!("login ล้มเหลว: {}", log.chars().take(400).collect::<String>()));
+                        }
                     }
-                    break;
+                    return;
                 }
                 Ok(None) => {
                     if !progressed {
                         std::thread::sleep(Duration::from_millis(80));
                     }
                 }
-                Err(e) => return Err(AppError::new("cursor_login", format!("รอ login ไม่ได้: {e}"))),
-            }
-        }
-
-        // Keep waiting for login completion in background-ish: join with remaining timeout.
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            let _ = child.kill();
-            return Err(AppError::new("cursor_login", "หมดเวลารอลิงก์เข้าสู่ระบบ"));
-        }
-        // Drain a bit more after URL so browser can finish.
-        let wait_end = Instant::now() + remaining.min(Duration::from_secs(120));
-        while Instant::now() < wait_end {
-            match child.try_wait() {
-                Ok(Some(status)) => {
-                    if status.success() {
-                        return Ok((url, "เข้าสู่ระบบ Cursor สำเร็จ".into()));
+                Err(e) => {
+                    if !sent_url {
+                        send_err(format!("รอ login ไม่ได้: {e}"));
                     }
-                    return Err(AppError::new(
-                        "cursor_login",
-                        format!("login ไม่สำเร็จ: {}", log.chars().take(400).collect::<String>()),
-                    ));
+                    return;
                 }
-                Ok(None) => std::thread::sleep(Duration::from_millis(200)),
-                Err(e) => return Err(AppError::new("cursor_login", format!("{e}"))),
             }
         }
-        // URL was shown — user may still be in browser; leave process, report pending.
-        if url.is_some() {
-            return Ok((url, "เปิดลิงก์เข้าสู่ระบบแล้ว — ยืนยันในเบราว์เซอร์แล้วลองสั่งงานอีกครั้ง".into()));
+        if !sent_url {
+            let _ = child.kill();
+            send_err("ไม่พบลิงก์เข้าสู่ระบบจาก cursor-agent".into());
+        } else {
+            // Keep waiting so the CLI can finish after the user confirms in the browser.
+            let _ = child.wait();
         }
-        let _ = child.kill();
-        Err(AppError::new("cursor_login", "ไม่พบลิงก์เข้าสู่ระบบจาก cursor-agent"))
-    })
-    .await
-    .map_err(|e| AppError::new("cursor_login", format!("thread: {e}")))??;
+    });
 
-    let (url, detail) = result;
-    if let Some(ref u) = url {
+    let url = tokio::task::spawn_blocking(move || url_rx.recv_timeout(Duration::from_secs(90)))
+        .await
+        .map_err(|e| AppError::new("cursor_login", format!("thread: {e}")))?
+        .map_err(|_| AppError::new("cursor_login", "หมดเวลารอลิงก์เข้าสู่ระบบ"))?
+        .map_err(|m| AppError::new("cursor_login", m))?;
+
+    let verification_url = if url.is_empty() { None } else { Some(url.clone()) };
+    if let Some(ref u) = verification_url {
         let _ = app.opener().open_url(u.clone(), None::<String>);
     }
 
+    // Brief pause then re-check status (may still be pending).
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let logged_in = resolve_cursor(&app).is_some_and(|b| auth_logged_in(&b.path));
+
     Ok(CursorSetupResult {
         status: ensured.status,
-        detail,
-        verification_url: url,
+        detail: if logged_in {
+            "เข้าสู่ระบบ Cursor สำเร็จ".into()
+        } else if verification_url.is_some() {
+            "เปิดลิงก์เข้าสู่ระบบแล้ว — ยืนยันในเบราว์เซอร์ แล้วกดทดสอบการเชื่อมต่อ".into()
+        } else {
+            "รอยืนยันในเบราว์เซอร์ แล้วกดทดสอบการเชื่อมต่อ".into()
+        },
+        verification_url,
+        logged_in,
     })
 }

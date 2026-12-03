@@ -385,12 +385,24 @@ export const browserApi = {
 
 export type ProviderStatus = { id: string; label: string; found: boolean; path?: string | null; detail: string };
 export type ProvidersStatus = { cursor: ProviderStatus; claude: ProviderStatus };
-export type CursorSetupResult = { status: ProviderStatus; detail: string; verificationUrl?: string | null };
+export type CursorSetupResult = {
+  status: ProviderStatus;
+  detail: string;
+  verificationUrl?: string | null;
+  loggedIn?: boolean;
+};
+export type CursorAuthStatus = {
+  installed: boolean;
+  loggedIn: boolean;
+  path?: string | null;
+  detail: string;
+};
 
 export const providersApi = {
   status: () => invoke<ProvidersStatus>("providers_status"),
   ensureCursor: () => invoke<CursorSetupResult>("cursor_ensure"),
   loginCursor: () => invoke<CursorSetupResult>("cursor_login"),
+  cursorAuth: () => invoke<CursorAuthStatus>("cursor_auth_status"),
 };
 
 export type Schedule =

@@ -2,12 +2,30 @@ import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { Check, CircleAlert, Loader2, X } from "lucide-react";
-import { api, chatApi, errMsg, KeyInfo, KeyStatus, LlmLogRow, LogRow, ocrApi, OcrStatus, settingsApi, TestReport, UpdateInfo, UsageStats, VisionReport } from "../lib/api";
+import {
+  api,
+  chatApi,
+  CursorAuthStatus,
+  errMsg,
+  KeyInfo,
+  KeyStatus,
+  LlmLogRow,
+  LogRow,
+  ocrApi,
+  OcrStatus,
+  providersApi,
+  settingsApi,
+  TestReport,
+  UpdateInfo,
+  UsageStats,
+  VisionReport,
+} from "../lib/api";
 import { OcrDownload } from "../components/OcrOffer";
 import { useApp } from "../lib/store";
 
 const SECTIONS: [string, string][] = [
   ["gateway", "Gateway และโมเดล"],
+  ["providers", "Cursor / Claude"],
   ["usage", "การใช้ token"],
   ["vision", "การอ่านรูปภาพ"],
   ["security", "ความปลอดภัย"],
@@ -34,6 +52,9 @@ export default function SettingsPage({ section }: { section?: string }) {
   const [models, setModels] = useState<string[]>(settings.models.map((m) => m.id));
   const [report, setReport] = useState<TestReport | null>(null);
   const [testing, setTesting] = useState(false);
+  const [cursorAuth, setCursorAuth] = useState<CursorAuthStatus | null>(null);
+  const [cursorBusy, setCursorBusy] = useState(false);
+  const [cursorLoginUrl, setCursorLoginUrl] = useState<string | null>(null);
   // usage
   const [usage, setUsage] = useState<UsageStats | null>(null);
   const [budget, setBudget] = useState<KeyInfo | null>(null);
@@ -56,6 +77,7 @@ export default function SettingsPage({ section }: { section?: string }) {
       .then(setBudget)
       .catch(() => setBudget(null));
     settingsApi.version().then(setVersion);
+    providersApi.cursorAuth().then(setCursorAuth).catch(() => setCursorAuth(null));
     api
       .listModels()
       .then((l) => setModels((m) => Array.from(new Set([...m, ...l.ids]))))
@@ -111,6 +133,53 @@ export default function SettingsPage({ section }: { section?: string }) {
       setSettings(await api.getSettings());
     }
     setTesting(false);
+  }
+
+  async function refreshCursorAuth() {
+    const s = await run(() => providersApi.cursorAuth());
+    if (s) setCursorAuth(s);
+    return s;
+  }
+
+  async function installCursor() {
+    setCursorBusy(true);
+    try {
+      const r = await providersApi.ensureCursor();
+      toast(r.detail);
+      await refreshCursorAuth();
+    } catch (e) {
+      toast(errMsg(e));
+    } finally {
+      setCursorBusy(false);
+    }
+  }
+
+  async function loginCursor() {
+    setCursorBusy(true);
+    setCursorLoginUrl(null);
+    try {
+      const r = await providersApi.loginCursor();
+      if (r.verificationUrl) setCursorLoginUrl(r.verificationUrl);
+      toast(r.detail);
+      await refreshCursorAuth();
+    } catch (e) {
+      toast(errMsg(e));
+    } finally {
+      setCursorBusy(false);
+    }
+  }
+
+  async function testCursor() {
+    setCursorBusy(true);
+    try {
+      const s = await providersApi.cursorAuth();
+      setCursorAuth(s);
+      toast(s.loggedIn ? `เชื่อม Cursor ได้ — ${s.detail}` : s.detail);
+    } catch (e) {
+      toast(errMsg(e));
+    } finally {
+      setCursorBusy(false);
+    }
   }
 
   const main = bots.find((b) => b.isMain);
@@ -202,6 +271,50 @@ export default function SettingsPage({ section }: { section?: string }) {
                   ))}
                 </div>
               )}
+            </section>
+
+            <section className="section" ref={sec("providers")}>
+              <h2>Cursor / Claude</h2>
+              <p className="small dim" style={{ margin: 0 }}>
+                สำหรับบอทที่เลือก Provider เป็น Cursor Agent — ติดตั้ง CLI แล้วเข้าสู่ระบบในเบราว์เซอร์ (แบบ OpenBot) ไม่ใช้ Virtual key ของ gateway
+              </p>
+              <div className="card col" style={{ gap: 10, padding: 16 }}>
+                <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+                  {cursorAuth?.loggedIn ? (
+                    <Check size={16} color="#3DD68C" aria-label="เข้าสู่ระบบแล้ว" />
+                  ) : (
+                    <CircleAlert size={16} color="#F5B83D" aria-label="ยังไม่เข้าสู่ระบบ" />
+                  )}
+                  <span className="grow">
+                    {cursorAuth
+                      ? cursorAuth.installed
+                        ? cursorAuth.loggedIn
+                          ? "Cursor: เข้าสู่ระบบแล้ว"
+                          : "Cursor: มี CLI แล้ว แต่ยังไม่ได้เข้าสู่ระบบ"
+                        : "Cursor: ยังไม่ได้ติดตั้ง CLI"
+                      : "Cursor: กำลังตรวจ…"}
+                  </span>
+                </div>
+                <span className="small dim">{cursorAuth?.detail ?? "—"}</span>
+                {cursorAuth?.path && <span className="small dim mono">{cursorAuth.path}</span>}
+                {cursorLoginUrl && (
+                  <a className="small" href={cursorLoginUrl} target="_blank" rel="noreferrer">
+                    เปิดลิงก์เข้าสู่ระบบอีกครั้ง
+                  </a>
+                )}
+                <div className="row wrap" style={{ gap: 8 }}>
+                  <button className="btn" disabled={cursorBusy} onClick={installCursor}>
+                    {cursorBusy && <Loader2 size={14} className="spin" />} ติดตั้ง CLI
+                  </button>
+                  <button className="btn primary" disabled={cursorBusy} onClick={loginCursor}>
+                    {cursorBusy && <Loader2 size={14} className="spin" />} เข้าสู่ระบบ Cursor
+                  </button>
+                  <button className="btn quiet" disabled={cursorBusy} onClick={testCursor}>
+                    ทดสอบการเชื่อมต่อ
+                  </button>
+                </div>
+              </div>
+              <span className="small dim">Claude Code: ติดตั้ง `claude` ในเครื่องแยก · ยังไม่มีตัวช่วยล็อกอินในหน้านี้</span>
             </section>
 
             <section className="section" ref={sec("usage")}>

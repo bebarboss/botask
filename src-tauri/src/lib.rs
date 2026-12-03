@@ -225,6 +225,7 @@ pub fn run() {
             providers::providers_status,
             providers::cursor_setup::cursor_ensure,
             providers::cursor_setup::cursor_login,
+            providers::cursor_setup::cursor_auth_status,
             rdp::rdp_list_hosts,
             rdp::rdp_save_host,
             rdp::rdp_delete_host,
