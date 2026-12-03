@@ -43,13 +43,17 @@ export default function Setup({ onDone }: { onDone: (s: Settings) => void }) {
   async function next() {
     setInfo("");
     if (step === 0) {
-      const ok = await run(() => api.setGatewayUrl(url));
+      const ok = await run(() => api.setGatewayUrl(url.trim()));
       if (ok) setStep(1);
     } else if (step === 1) {
       const ok = await run(async () => {
         if (key.trim()) setKeyStatus(await api.setKey(key));
-        else if (!keyStatus.hasKey) throw { message: "ใส่ Virtual key ก่อน" };
+        // Key optional when skipping gateway; still optional if they only want Cursor/Claude.
         setKey("");
+        if (!url.trim() && !keyStatus.hasKey && !key.trim()) {
+          setInfo("ข้าม Virtual key ได้ — ตั้งทีหลังที่ตั้งค่า หรือใช้ Cursor / Claude");
+          return true;
+        }
         try {
           const list = await api.listModels();
           setModels((m) => Array.from(new Set([...list.ids, ...m])));
@@ -61,11 +65,23 @@ export default function Setup({ onDone }: { onDone: (s: Settings) => void }) {
       });
       if (ok) setStep(2);
     } else if (step === 2) {
-      const ok = await run(() => api.setDefaultModel(model));
+      const ok = await run(async () => {
+        if (model.trim()) await api.setDefaultModel(model.trim());
+        return true;
+      });
       if (ok) {
         setStep(3);
         setReport(null);
-        run(async () => setReport(await api.testGateway()));
+        if (url.trim()) {
+          run(async () => setReport(await api.testGateway()));
+        } else {
+          setReport({
+            connected: false,
+            toolCalling: false,
+            vision: false,
+            rows: [{ id: "skip", label: "Gateway", ok: true, detail: "ข้าม — ตั้งทีหลังได้" }],
+          });
+        }
       }
     } else {
       const s = await run(() => api.finishSetup());
@@ -113,7 +129,9 @@ export default function Setup({ onDone }: { onDone: (s: Settings) => void }) {
           <div className="field">
             <label htmlFor="gw">Gateway URL</label>
             <input id="gw" className="input mono" value={url} disabled={step !== 0} placeholder="https://gateway.example.co.th" onChange={(e) => setUrl(e.target.value)} />
-            {step === 0 && <span className="small dim">ใส่ได้ทั้งแบบมีและไม่มี /v1 ต่อท้าย</span>}
+            {step === 0 && (
+              <span className="small dim">ใส่ได้ทั้งแบบมีและไม่มี /v1 · เว้นว่างได้ ตั้งทีหลังที่ตั้งค่า หรือใช้ Cursor / Claude</span>
+            )}
           </div>
           {step >= 1 && (
             <div className="field">
@@ -189,9 +207,13 @@ export default function Setup({ onDone }: { onDone: (s: Settings) => void }) {
           <button className="btn lg" disabled={step === 0 || busy} onClick={() => setStep((s) => Math.max(0, s - 1))}>
             ย้อนกลับ
           </button>
-          <button className="btn primary lg" disabled={busy || (step === 3 && !report?.connected)} onClick={next}>
+          <button
+            className="btn primary lg"
+            disabled={busy || (step === 3 && !!url.trim() && !report?.connected)}
+            onClick={next}
+          >
             {busy && <Loader2 size={16} className="spin" />}
-            {step === 3 ? "เริ่มใช้งาน" : "ถัดไป"}
+            {step === 3 ? "เริ่มใช้งาน" : url.trim() || step > 0 ? "ถัดไป" : "ข้าม / ถัดไป"}
           </button>
         </div>
       </div>

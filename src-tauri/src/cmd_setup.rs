@@ -28,7 +28,12 @@ pub fn key_status() -> KeyStatus {
 
 #[tauri::command]
 pub fn set_gateway_url(app: AppHandle, url: String) -> AppResult<Settings> {
-    let base = validate_base(&url)?;
+    let url = url.trim();
+    // Empty is allowed — first-run / Cursor|Claude users can fill gateway later in Settings.
+    if url.is_empty() {
+        return state(&app).update_settings(|s| s.gateway_url = String::new());
+    }
+    let base = validate_base(url)?;
     state(&app).update_settings(|s| s.gateway_url = base)
 }
 
@@ -190,11 +195,8 @@ pub async fn test_gateway(app: AppHandle) -> AppResult<TestReport> {
 
 #[tauri::command]
 pub fn finish_setup(app: AppHandle) -> AppResult<Settings> {
+    // Gateway / key / model optional on first run — configure in Settings or use Cursor|Claude.
     let st = state(&app);
-    let s = st.settings();
-    if s.gateway_url.is_empty() || s.default_model.is_empty() || !credentials().status().0 {
-        return Err(AppError::new("setup", "ต้องตั้ง Gateway URL, Virtual key และโมเดลให้ครบก่อน"));
-    }
     let out = st.update_settings(|s| s.setup_done = true)?;
     crate::bots::ensure_main_bot(&app)?;
     Ok(out)
