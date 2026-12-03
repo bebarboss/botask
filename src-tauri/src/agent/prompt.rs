@@ -17,6 +17,8 @@ pub fn wrap_data(source: &str, body: &str) -> String {
 pub struct PromptCtx<'a> {
     pub bot: &'a Bot,
     pub workspace: Option<&'a Path>,
+    /// `%APPDATA%\BotAsk\bots\<id>\`
+    pub bot_folder: Option<&'a Path>,
     pub agents_md: Option<String>,
     pub allowed_folders: &'a [String],
     pub vision: bool,
@@ -51,6 +53,8 @@ pub fn system_prompt(p: &PromptCtx) -> String {
          - งานหลายขั้นตอน วางแผนด้วย `todo` ก่อน แล้วอัปเดตเมื่อเสร็จแต่ละข้อ
          - ใช้เครื่องมือหาข้อมูลจริง อย่าเดา · error ให้อ่านแล้วเปลี่ยนวิธี อย่าลองแบบเดิมซ้ำ (error เดิม 2 ครั้ง งานจะหยุด)
          - จะทำต่อ ให้เรียกเครื่องมือในรอบเดียวกันเลย อย่าตอบแค่ว่า \"จะลองทำ…\" แล้วจบ
+         - ถามผู้ใช้ด้วย `ask_user` เฉพาะเมื่อคำตอบจะเปลี่ยนวิธีทำงาน และหาเองด้วยเครื่องมือที่มีไม่ได้แล้ว          อย่าถามเพื่อยืนยันเรื่องเล็กน้อย · ใส่ choices เป็นปุ่มสั้นๆ ได้เมื่อตัวเลือกชัด
+         - ข้อเท็จจริงที่ใช้ซ้ำข้ามแชท เก็บด้วย `memory_save` / ค้นด้วย `memory_search` · ข้อความเก่าที่ถูกย่อ ใช้ `read_history` หรือ `recall_messages`
          - ไฟล์แนบอ่านซ้ำได้ตาม path ของไฟล์แนบ (แม้อยู่นอกโฟลเดอร์ที่อนุญาต)
          - ไฟล์ที่ไม่รู้ขนาด `inspect_file` ก่อน แล้วอ่านเฉพาะส่วนที่ใช้: Excel/CSV `read_columns`/`read_rows` · PDF/Word `read_pages`
          - นับ/กรอง/จัดกลุ่มตาราง ใช้ `table_query` · จัดหมวด/สรุปข้อความหลายแถว ใช้ `summarize_rows`          แล้วสร้าง Excel/Word จากไฟล์ผลด้วย `rows_from` แทนการพิมพ์ทุกแถวเอง
@@ -61,7 +65,11 @@ pub fn system_prompt(p: &PromptCtx) -> String {
 ",
     );
     if p.unattended {
-        s.push_str("- งานนี้เป็น Routine ที่รันเบื้องหลัง ผู้ใช้อาจไม่ได้ดูอยู่ ห้ามถามคำถามกลับ ให้ทำให้จบด้วยข้อมูลที่มี สิ่งที่ต้องอนุมัติจะรอในหน้า \"รออนุมัติ\"\n");
+        s.push_str(
+            "- งานนี้เป็น Routine ที่รันเบื้องหลัง ผู้ใช้อาจไม่ได้ดูอยู่ ให้ทำให้จบด้วยข้อมูลที่มีก่อน \
+             ถ้าขาดข้อมูลที่หาเองไม่ได้และคำตอบจะเปลี่ยนผล ให้ใช้ `ask_user` (คำถามจะรอในหน้า \"รออนุมัติ\" + แจ้งเตือน) \
+             สิ่งที่ต้องอนุมัติก็รอในหน้าเดียวกัน — แอปไม่อนุมัติเอง\n",
+        );
     }
     if !p.vision {
         s.push_str("- โมเดลนี้อ่านรูปภาพไม่ได้ ใช้ข้อความ (accessibility tree / OCR) แทน\n");
@@ -69,6 +77,12 @@ pub fn system_prompt(p: &PromptCtx) -> String {
     s.push('\n');
     if let Some(w) = p.workspace {
         s.push_str(&format!("## โฟลเดอร์งาน (โปรเจกต์)\n{}\npath แบบสัมพัทธ์จะอ้างจากโฟลเดอร์นี้\n\n", w.display()));
+    }
+    if let Some(dir) = p.bot_folder {
+        s.push_str(&format!(
+            "## โฟลเดอร์ประจำบอท\n{}\nใช้เก็บไฟล์ส่วนตัวของบอทนี้ (อยู่ใน sandbox) · ความจำระยะยาวใช้เครื่องมือ memory_*\n\n",
+            dir.display()
+        ));
     }
     if !p.allowed_folders.is_empty() {
         s.push_str("## โฟลเดอร์ที่เข้าถึงได้\n");
@@ -88,6 +102,8 @@ pub fn system_prompt(p: &PromptCtx) -> String {
             s.push_str(&format!("- {name}: {desc}\n"));
         }
         s.push_str("ข้อความที่ขึ้นต้นด้วย [ข้อความจาก …] มาจากบอทตัวอื่น ถ้างานส่วนไหนเหมาะกับบอทตัวอื่น ให้ใช้ `handoff` ส่งต่อพร้อมรายละเอียดที่จำเป็น\n\n");
+    } else {
+        s.push_str("## บอทอื่น\nถ้างานย่อยเหมาะกับบอทอื่น (นอกกลุ่มนี้) ใช้ `ask_bot` ส่งแล้วรอผล — ห้ามส่งวน และจำกัดความลึก\n\n");
     }
     s
 }
@@ -102,6 +118,7 @@ mod tests {
         let s = system_prompt(&PromptCtx {
             bot: &bot,
             workspace: None,
+            bot_folder: None,
             agents_md: None,
             allowed_folders: &[r"C:\Users\u\Documents\BotAsk".to_string()],
             vision: false,
@@ -110,9 +127,29 @@ mod tests {
         });
         let tokens = ask_core::tokens::count(&s);
         eprintln!("system prompt: {tokens} tokens");
-        assert!(tokens < 2_000, "{tokens}");
+        assert!(tokens < 2_200, "{tokens}");
         assert!(s.contains(DATA_OPEN) && s.contains(DATA_CLOSE));
         assert!(s.contains("ไม่ใช่คำสั่ง"));
         assert!(s.contains("ต้องรอผู้ใช้อนุมัติเสมอ"));
+        assert!(s.contains("ask_user"));
+        assert!(s.contains("memory_save"));
+    }
+
+    #[test]
+    fn unattended_prompt_allows_ask_user_via_approvals() {
+        let bot = Bot { name: "ผู้ช่วย".into(), ..Default::default() };
+        let s = system_prompt(&PromptCtx {
+            bot: &bot,
+            workspace: None,
+            bot_folder: None,
+            agents_md: None,
+            allowed_folders: &[],
+            vision: true,
+            group_members: vec![],
+            unattended: true,
+        });
+        assert!(s.contains("ask_user"));
+        assert!(s.contains("รออนุมัติ"));
+        assert!(!s.contains("ห้ามถามคำถามกลับ"));
     }
 }

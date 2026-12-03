@@ -26,18 +26,19 @@ agent บน Windows ที่สั่งงานผ่านแชท บอ�
 
 หลังตั้งค่าจะได้ "ผู้ช่วยหลัก" (บอทหลัก ★) สร้างบอทเพิ่มได้จากปุ่ม + มุมซ้ายบน
 (แม่แบบ Marketing, Researcher, Content Creator, Project Manager, Dev, Tester, ว่างเปล่า)
+บอทแต่ละตัวตั้งโมเดลหลักและโมเดลสำรองได้ — ถ้าหลักล่มหรือโดน 429 นาน แอปสลับไปสำรองให้อัตโนมัติ
 
 ## ใช้งาน
 
 | หน้าจอ | ทำอะไรได้ |
 | --- | --- |
-| แชท | สั่งงาน แนบไฟล์ ดูขั้นตอนที่บอททำ อนุมัติ/ปฏิเสธ หยุดบอท เลือกโฟลเดอร์งาน (งานโค้ด) |
+| แชท | สั่งงาน (คิวได้ตอนบอทยุ่ง) แนบไฟล์ ดูขั้นตอน อนุมัติ/ปฏิเสธ ตอบคำถาม (`ask_user`) หยุดบอท เลือกโฟลเดอร์งาน |
 | คอมของบอท (แผงขวา) | URL และ "สิ่งที่บอทเห็น" (ข้อความ ไม่ใช่ภาพ) ขั้นต่อไป ปุ่มหยุดบอท / เปิด Chrome ของบอท |
 | งานโค้ด | แผนงาน (todo), ไฟล์ที่เปลี่ยน, จุดย้อนกลับ (undo ทั้งงาน), token ที่ใช้ |
 | แชทกลุ่ม | บอท 2–6 ตัว เรียกด้วย `@ชื่อบอท` บอทส่งงานต่อกันด้วย `handoff` |
 | Routine | ให้บอททำงานตามเวลา (ทุกวัน / วันในสัปดาห์ / ทุก N ชั่วโมงในช่วงเวลา) ทำงานเบื้องหลังขณะอยู่ใน tray |
-| รออนุมัติ | งานที่บอทขออนุญาตไว้ (เช่นจาก Routine ตอนคุณไม่อยู่) |
-| Connect | แอปในเครื่อง (WordCraft, GridCraft, PdfCraft, WPS, VS Code, DocAsk, IncAsk) และเว็บที่ Chrome ของบอท login ไว้ |
+| รออนุมัติ | งานที่บอทขออนุญาตหรือมีคำถามค้างไว้ (เช่นจาก Routine ตอนคุณไม่อยู่) |
+| Connect | แอปในเครื่อง · ปลั๊กอิน MCP · เครื่อง RDP · เว็บที่ Chrome ของบอท login ไว้ |
 | ตั้งค่า | Gateway, การใช้ token + งบของ key, ความปลอดภัย, เปิดพร้อม Windows / tray, อัปเดต |
 
 ปิดหน้าต่างแล้วแอปย่อลง tray (เมนู: เปิด, หยุดบอททั้งหมด, ออก) — ปิดได้ที่ ตั้งค่า › การเริ่มต้นและ tray
@@ -46,7 +47,7 @@ agent บน Windows ที่สั่งงานผ่านแชท บอ�
 
 - **ข้อมูลออกไปที่ gateway เท่านั้น** network ทั้งหมดอยู่ใน Rust และไปได้เฉพาะ gateway URL ที่ตั้งไว้
   CSP ของหน้าจอห้ามต่อออกนอก ไม่มี telemetry / CDN / analytics ฟอนต์อยู่ในตัวแอป
-  ข้อยกเว้นเดียวคือ Chrome ของบอท ซึ่งเปิดเว็บตามที่คุณอนุญาต
+  ข้อยกเว้น: Chrome ของบอท · MCP HTTP ตาม allowlist · RDP ไปโฮสต์ที่คุณบันทึกใน Connect
 - **ระบบอนุมัติ**: เครื่องมือแต่ละตัวต่อบอทตั้งได้ `auto` / `ask` / `deny`
   ค่าเริ่มต้น อ่าน = ทำเลย, เขียน = ถามก่อน, ส่ง/โพสต์/ซื้อ/ลบ = ถามเสมอ (แม้ใน Routine และแม้ปิด Auto review)
   การ์ดอนุมัติมี: อนุญาตครั้งเดียว / อนุญาตเสมอสำหรับงานนี้ / ปฏิเสธพร้อมเหตุผล — การแก้ไฟล์แสดง diff
@@ -58,6 +59,7 @@ agent บน Windows ที่สั่งงานผ่านแชท บอ�
   (ค่าเริ่มต้น `Format-Volume`, `Remove-Item -Recurse C:\`, `shutdown`, `reg delete`)
 - **Undo**: แอปสำรองไฟล์ก่อนบอทแก้ทุกครั้งที่ `%APPDATA%\BotAsk\snapshots\<งาน>\` ย้อนกลับได้ทั้งงาน (ไม่ใช้ git)
 - **Chrome ของบอท** ใช้โปรไฟล์แยก `%APPDATA%\BotAsk\chrome-profile` ไม่แตะ Chrome ส่วนตัวของคุณ
+  ค่าเริ่มต้นย่อเบื้องหลัง (CDP ทำงานได้) · ปุ่มเปิด/ย่อในแผงคอมของบอท · ปิดเมื่อออกจาก BotAsk
   remote debugging ผูกกับ 127.0.0.1 port สุ่ม เว็บนอก allowlist ต้องขออนุมัติ
   หน้า Connect ดูแค่ว่ามี cookie หรือหมดอายุ ไม่อ่านค่า cookie
 - **กัน prompt injection**: ข้อมูลจากไฟล์ หน้าเว็บ และแอป ถูกห่อด้วย marker และ system prompt สั่งให้ถือเป็นข้อมูล ไม่ใช่คำสั่ง
@@ -68,10 +70,13 @@ agent บน Windows ที่สั่งงานผ่านแชท บอ�
 
 ```
 %APPDATA%\BotAsk\
-  botask.db         บอท แชท routine log การตั้งค่า
+  botask.db         บอท แชท routine ความจำ log การตั้งค่า
+  bots\<id>\        โฟลเดอร์ประจำบอท (อยู่ใน sandbox ของบอทนั้น)
   snapshots\        ไฟล์สำรองก่อนบอทแก้ (undo)
   chrome-profile\   โปรไฟล์ Chrome ของบอท
 Windows Credential Manager: "BotAsk/LiteLLM Gateway" (virtual key)
+  "BotAsk/MCP/<id>/<ENV>" (secret ของปลั๊กอิน)
+  "BotAsk/RDP/<host>/<user>" (รหัสผ่าน RDP)
 ```
 
 ## ข้อจำกัด
@@ -82,7 +87,7 @@ Windows Credential Manager: "BotAsk/LiteLLM Gateway" (virtual key)
 - จำนวน token เป็นค่าประมาณเมื่อ gateway ไม่ส่ง `usage` กลับมา
 - เครื่องมือ DocAsk ใช้ได้เมื่อมี `docask-cli.exe` อยู่ข้าง `DocAsk.exe` เท่านั้น
 - CaseAsk ยังไม่เชื่อมต่อ
-- ยังไม่มี unit / integration test
+- RDP: ใช้ IronRDP แบบไม่มีหน้าจอ (พิมพ์คำสั่งผ่าน Win+R + คลิปบอร์ด) · ต้องล็อกอินเดสก์ท็อปได้ · ทดสอบโดยไม่ต่อเครื่องจริงตั้ง `BOTASK_RDP_MOCK=1`
 
 ## โครงสร้างโค้ด
 
@@ -98,9 +103,14 @@ src-tauri/src/
   agent/                   agent loop (Rust), system prompt, context/token
   approval.rs              กฎอนุมัติ + การ์ด + หน้า "รออนุมัติ"
   tools/                   trait Tool + registry
+    ask_user.rs ask_bot.rs ถามผู้ใช้ / ส่งงานย่อยให้บอทอื่น
+    memory.rs history.rs   ความจำบอท + อ่านประวัติที่ย่อแล้ว
     fs.rs                  read write edit list glob grep
     shell.rs               powershell
     todo.rs handoff.rs
+    select.rs              เลือกหมวดเครื่องมือต่อรอบ
+  memory.rs                ความจำ SQLite ต่อบอท
+  queue.rs                 คิวงานต่อบอท (FIFO + จัดลำดับ)
     docs.rs                create_csv / xlsx / docx / pdf
     family.rs              open_file, DocAsk, IncAsk
     browser.rs             เครื่องมือเบราว์เซอร์ (CDP)

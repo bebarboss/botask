@@ -3,6 +3,8 @@
 //! (and never a tool whose permission is `deny`).
 
 pub mod analyze;
+pub mod ask_bot;
+pub mod ask_user;
 pub mod browser;
 #[cfg(windows)]
 pub mod desktop;
@@ -12,7 +14,11 @@ pub mod docs;
 pub mod family;
 pub mod fs;
 pub mod handoff;
+pub mod history;
+pub mod memory;
+pub mod mcp_tool;
 pub mod condense;
+pub mod rdp;
 pub mod sandbox;
 pub mod select;
 pub mod shell;
@@ -60,6 +66,10 @@ pub enum Group {
     Terminal,
     Code,
     Desktop,
+    /// MCP plugins the user enabled for this bot
+    Mcp,
+    /// Headless RDP (sidecar)
+    Rdp,
 }
 
 impl Group {
@@ -72,6 +82,8 @@ impl Group {
             Group::Terminal => "terminal",
             Group::Code => "code",
             Group::Desktop => "desktop",
+            Group::Mcp => "mcp",
+            Group::Rdp => "rdp",
         }
     }
 }
@@ -88,6 +100,8 @@ pub enum Preview {
     Text { field: String, label: String, value: String },
     /// a shell command
     Command { command: String },
+    /// `ask_user`: question card (choices are optional quick replies)
+    Question { question: String, choices: Vec<String> },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -143,6 +157,12 @@ pub struct ToolCtx {
     pub settings: Settings,
     pub cancel: CancellationToken,
     pub vision: bool,
+    /// Routine / tray start — nobody is watching the chat
+    pub unattended: bool,
+    /// handoff / ask_bot depth so far (max `agent::MAX_HANDOFFS`)
+    pub hop_depth: usize,
+    /// bot ids already in this ask/handoff chain (cycle guard)
+    pub chain: Vec<String>,
     /// group chat members (for handoff)
     pub members: Vec<Bot>,
     /// (bot id, message) queued by `handoff`
@@ -160,6 +180,8 @@ impl ToolCtx {
         if let Some(w) = &self.workspace {
             v.push(w.clone());
         }
+        // every bot has its own folder under %APPDATA%\BotAsk\bots\<id>\
+        v.push(crate::bots::bot_dir(&self.app, &self.bot.id));
         v
     }
 
@@ -186,7 +208,7 @@ impl ToolCtx {
 
 #[async_trait]
 pub trait Tool: Send + Sync {
-    fn name(&self) -> &'static str;
+    fn name(&self) -> &str;
     fn description(&self) -> String;
     /// JSON schema of the arguments
     fn schema(&self) -> Value;
@@ -221,6 +243,14 @@ pub fn registry() -> Vec<ToolRef> {
     #[allow(unused_mut)]
     let mut v: Vec<ToolRef> = vec![
         Arc::new(todo::Todo),
+        Arc::new(ask_user::AskUser),
+        Arc::new(ask_bot::AskBot),
+        Arc::new(memory::MemorySave),
+        Arc::new(memory::MemorySearch),
+        Arc::new(memory::MemoryList),
+        Arc::new(memory::MemoryDelete),
+        Arc::new(history::ReadHistory),
+        Arc::new(history::RecallMessages),
         Arc::new(handoff::Handoff),
         Arc::new(select::LoadTools),
         Arc::new(fs::Read),
@@ -259,6 +289,10 @@ pub fn registry() -> Vec<ToolRef> {
         Arc::new(browser::WaitFor),
         Arc::new(browser::Tabs),
         Arc::new(browser::Back),
+        Arc::new(rdp::RdpConnect),
+        Arc::new(rdp::RdpRunCommand),
+        Arc::new(rdp::RdpStatus),
+        Arc::new(rdp::RdpDisconnect),
     ];
     #[cfg(windows)]
     v.extend([
@@ -273,7 +307,7 @@ pub fn registry() -> Vec<ToolRef> {
     v
 }
 
-/// The tools this bot may see in this context.
+/// Built-in tools this bot may see (no MCP — call `tools_for_with_mcp` for a live task).
 pub fn tools_for(ctx: &ToolCtx) -> Vec<ToolRef> {
     registry()
         .into_iter()
@@ -283,18 +317,38 @@ pub fn tools_for(ctx: &ToolCtx) -> Vec<ToolRef> {
         .collect()
 }
 
+/// Built-ins plus cached MCP tools when the bot has the `mcp` group.
+pub fn tools_for_with_mcp(ctx: &ToolCtx, mcp: Vec<ToolRef>) -> Vec<ToolRef> {
+    let mut v = tools_for(ctx);
+    if ctx.bot.tools.iter().any(|g| g == "mcp") {
+        for t in mcp {
+            if ctx.bot.mode_for(t.name(), t.risk(), t.group()) != Mode::Deny {
+                v.push(t);
+            }
+        }
+    }
+    v
+}
+
 #[derive(Serialize)]
 pub struct ToolInfo {
-    pub name: &'static str,
+    pub name: String,
     pub group: Group,
     pub risk: Risk,
     pub description: String,
 }
 
-/// For the permissions UI.
+/// For the permissions UI (built-ins + last-known MCP tools from the cache).
 #[tauri::command]
-pub fn list_tools() -> Vec<ToolInfo> {
-    registry().iter().map(|t| ToolInfo { name: t.name(), group: t.group(), risk: t.risk(), description: t.description() }).collect()
+pub fn list_tools(app: tauri::AppHandle) -> Vec<ToolInfo> {
+    let mut out: Vec<ToolInfo> = registry()
+        .iter()
+        .map(|t| ToolInfo { name: t.name().to_string(), group: t.group(), risk: t.risk(), description: t.description() })
+        .collect();
+    if let Ok(extra) = crate::mcp::cached_tool_infos(&app) {
+        out.extend(extra);
+    }
+    out
 }
 
 /// Tool definitions for the request. Descriptions are trimmed: they are re-sent every round.

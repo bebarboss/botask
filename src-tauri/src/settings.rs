@@ -76,6 +76,19 @@ pub struct Settings {
     pub web_allowlist_only: bool,
     /// workspaces where "อนุญาตแก้ไฟล์ในโปรเจกต์นี้เสมอ" was chosen
     pub always_allow_edit_workspaces: Vec<String>,
+    /// hosts allowed for remote MCP HTTP (empty = HTTP MCP disabled)
+    pub mcp_http_allowlist: Vec<String>,
+    /// saved RDP targets (passwords in Credential Manager)
+    pub rdp_hosts: Vec<RdpHost>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RdpHost {
+    pub host: String,
+    pub username: String,
+    pub domain: String,
+    pub label: String,
 }
 
 impl Default for Settings {
@@ -116,6 +129,8 @@ impl Default for Settings {
             web_sites: vec![],
             web_allowlist_only: true,
             always_allow_edit_workspaces: vec![],
+            mcp_http_allowlist: vec![],
+            rdp_hosts: vec![],
         }
     }
 }

@@ -53,12 +53,22 @@ export function ComputerPane({ detail, live, appTab }: { detail: ChatDetail; liv
 
   const running = detail.chat.running || !!live.taskId;
   const pending = detail.approvals[0];
-  const next = pending ? `${pending.title} · รออนุมัติ` : view?.next || (live.steps[0]?.title ?? "");
+  const next = pending
+    ? `${pending.title} · ${pending.tool === "ask_user" || pending.preview.kind === "question" ? "รอคำตอบ" : "รออนุมัติ"}`
+    : view?.next || (live.steps[0]?.title ?? "");
   const term = detail.messages.filter((m) => m.role === "tool" && m.name === "powershell").slice(-4);
 
   async function openChrome() {
     try {
       await browserApi.openChrome();
+    } catch (e) {
+      toast(errMsg(e));
+    }
+  }
+
+  async function hideChrome() {
+    try {
+      await browserApi.hideChrome();
     } catch (e) {
       toast(errMsg(e));
     }
@@ -148,6 +158,12 @@ export function ComputerPane({ detail, live, appTab }: { detail: ChatDetail; liv
             เปิด Chrome ของบอท
           </button>
         </div>
+        <div className="row" style={{ gap: 8 }}>
+          <button className="btn grow quiet" onClick={hideChrome}>
+            ย่อ Chrome เบื้องหลัง
+          </button>
+        </div>
+        <span className="small dim">ค่าเริ่มต้นย่อไว้ · ปิดหน้าต่างแล้วบอทเปิดใหม่เบื้องหลังเมื่อต้องใช้ · ปิดเมื่อออกจาก BotAsk</span>
       </div>
     </aside>
   );

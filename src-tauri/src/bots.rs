@@ -8,6 +8,7 @@ use ask_core::{AppError, AppResult};
 use rusqlite::{params, Connection, Row};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use tauri::AppHandle;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -37,6 +38,8 @@ pub struct Bot {
     pub domains: Vec<String>,
     /// empty = the default model
     pub model: String,
+    /// empty = no automatic failover; same gateway as `model`
+    pub fallback_model: String,
     pub created_at: i64,
 }
 
@@ -54,6 +57,7 @@ impl Default for Bot {
             perms: BTreeMap::new(),
             domains: vec![],
             model: String::new(),
+            fallback_model: String::new(),
             created_at: 0,
         }
     }
@@ -87,10 +91,11 @@ fn from_row(r: &Row) -> rusqlite::Result<Bot> {
         domains: serde_json::from_str(&js(9)?).unwrap_or_default(),
         model: r.get(10)?,
         created_at: r.get(11)?,
+        fallback_model: r.get::<_, String>(12).unwrap_or_default(),
     })
 }
 
-const COLS: &str = "id,name,color,description,role,template,is_main,tools,perms,domains,model,created_at";
+const COLS: &str = "id,name,color,description,role,template,is_main,tools,perms,domains,model,created_at,fallback_model";
 
 pub fn list(conn: &Connection) -> AppResult<Vec<Bot>> {
     let mut st = conn.prepare(&format!("SELECT {COLS} FROM bots ORDER BY is_main DESC, sort, created_at"))?;
@@ -103,13 +108,20 @@ pub fn get(conn: &Connection, id: &str) -> AppResult<Bot> {
         .map_err(|_| AppError::new("no_bot", "ไม่พบบอทนี้"))
 }
 
+/// `%APPDATA%\BotAsk\bots\<id>\` — personal workspace inside the path sandbox.
+pub fn bot_dir(app: &AppHandle, bot_id: &str) -> PathBuf {
+    let dir = state(app).data_dir.join("bots").join(bot_id);
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
 pub fn save(conn: &Connection, b: &Bot) -> AppResult<()> {
     conn.execute(
         &format!(
-            "INSERT INTO bots({COLS}) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)
+            "INSERT INTO bots({COLS}) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
              ON CONFLICT(id) DO UPDATE SET name=excluded.name,color=excluded.color,description=excluded.description,
              role=excluded.role,template=excluded.template,is_main=excluded.is_main,tools=excluded.tools,
-             perms=excluded.perms,domains=excluded.domains,model=excluded.model"
+             perms=excluded.perms,domains=excluded.domains,model=excluded.model,fallback_model=excluded.fallback_model"
         ),
         params![
             b.id,
@@ -124,8 +136,15 @@ pub fn save(conn: &Connection, b: &Bot) -> AppResult<()> {
             serde_json::to_string(&b.domains)?,
             b.model,
             b.created_at,
+            b.fallback_model,
         ],
     )?;
+    Ok(())
+}
+
+/// Ensure older DBs gain `fallback_model` without rebuilding the table.
+pub fn ensure_schema(conn: &Connection) -> AppResult<()> {
+    let _ = conn.execute("ALTER TABLE bots ADD COLUMN fallback_model TEXT NOT NULL DEFAULT ''", []);
     Ok(())
 }
 
@@ -162,7 +181,10 @@ pub fn ensure_main_bot(app: &AppHandle) -> AppResult<()> {
         created_at: now(),
         ..Bot::default()
     };
-    save(&conn, &b)
+    save(&conn, &b)?;
+    drop(conn);
+    let _ = bot_dir(app, &b.id);
+    Ok(())
 }
 
 // ---------------------------------------------------------------- templates
@@ -382,6 +404,8 @@ pub fn save_bot(app: AppHandle, bot: Bot) -> AppResult<Bot> {
         b.is_main = true;
     }
     save(&conn, &b)?;
+    drop(conn);
+    let _ = bot_dir(&app, &b.id);
     Ok(b)
 }
 
@@ -402,7 +426,9 @@ pub fn delete_bot(app: AppHandle, id: String) -> AppResult<()> {
     if b.is_main {
         return Err(AppError::new("bot_main", "ลบบอทหลักไม่ได้ — ตั้งบอทตัวอื่นเป็นบอทหลักก่อน"));
     }
+    let _ = crate::memory::delete_all_for_bot(&conn, &id);
     conn.execute("DELETE FROM bots WHERE id=?1", [&id])?;
+    // leave %APPDATA%\BotAsk\bots\<id>\ on disk (user files); only drop SQLite memories
     Ok(())
 }
 
@@ -414,6 +440,7 @@ pub fn export_bot(app: AppHandle, id: String, path: String) -> AppResult<()> {
         "botask": 1,
         "name": b.name, "color": b.color, "description": b.description, "role": b.role,
         "template": b.template, "tools": b.tools, "perms": b.perms, "domains": b.domains,
+        "model": b.model, "fallbackModel": b.fallback_model,
     });
     std::fs::write(path, serde_json::to_vec_pretty(&v)?)?;
     Ok(())

@@ -53,6 +53,9 @@ export type Settings = {
   webSites: WebSite[];
   webAllowlistOnly: boolean;
   alwaysAllowEditWorkspaces: string[];
+  /** hosts allowed for remote MCP HTTP (empty = disabled) */
+  mcpHttpAllowlist: string[];
+  rdpHosts: { host: string; username: string; domain: string; label: string }[];
 };
 
 export type KeyStatus = { hasKey: boolean; last4?: string | null };
@@ -91,6 +94,7 @@ export type Bot = {
   perms: Record<string, Mode>;
   domains: string[];
   model: string;
+  fallbackModel: string;
   createdAt: number;
 };
 
@@ -145,7 +149,8 @@ export type Preview =
   | { kind: "none" }
   | { kind: "diff"; path: string; lines: DiffLine[]; added: number; removed: number }
   | { kind: "text"; field: string; label: string; value: string }
-  | { kind: "command"; command: string };
+  | { kind: "command"; command: string }
+  | { kind: "question"; question: string; choices: string[] };
 
 export type Approval = {
   id: string;
@@ -168,7 +173,8 @@ export type Decision =
   | { kind: "once"; edited?: string | null }
   | { kind: "task"; edited?: string | null }
   | { kind: "workspace" }
-  | { kind: "deny"; reason?: string | null };
+  | { kind: "deny"; reason?: string | null }
+  | { kind: "answer"; text: string };
 
 export type ChatDetail = { chat: Chat; messages: Message[]; tasks: Task[]; approvals: Approval[]; agentsMd: boolean };
 
@@ -244,6 +250,15 @@ export type AgentEvent = { chatId: string; taskId: string; botId: string } & (
 
 export type LogRow = { id: number; ts: number; taskId?: string; chatId?: string; botId?: string; tool: string; args: string; result: string; ok: boolean; ms: number };
 
+export type Memory = {
+  id: string;
+  botId: string;
+  title: string;
+  body: string;
+  createdAt: number;
+  updatedAt: number;
+};
+
 export const botApi = {
   templates: () => invoke<Template[]>("bot_templates"),
   list: () => invoke<Bot[]>("list_bots"),
@@ -253,6 +268,22 @@ export const botApi = {
   remove: (id: string) => invoke<void>("delete_bot", { id }),
   exportTo: (id: string, path: string) => invoke<void>("export_bot", { id, path }),
   importFrom: (path: string) => invoke<Bot>("import_bot", { path }),
+  memories: (botId: string) => invoke<Memory[]>("list_memories", { botId }),
+  deleteMemory: (botId: string, id: string) => invoke<void>("delete_memory", { botId, id }),
+  queue: (botId: string) => invoke<QueueJob[]>("list_bot_queue", { botId }),
+  cancelQueueJob: (botId: string, id: string) => invoke<void>("cancel_queue_job", { botId, id }),
+  reorderQueue: (botId: string, ids: string[]) => invoke<void>("reorder_bot_queue", { botId, ids }),
+};
+
+export type QueueJob = {
+  id: string;
+  botId: string;
+  chatId: string;
+  kind: "user" | "ask_bot";
+  payload: { text?: string; attachments?: string[] };
+  position: number;
+  status: string;
+  createdAt: number;
 };
 
 export const chatApi = {
@@ -280,6 +311,46 @@ export const chatApi = {
 export type ToolInfo = { name: string; group: string; risk: "read" | "write" | "external"; description: string };
 export const toolApi = { list: () => invoke<ToolInfo[]>("list_tools") };
 
+export type McpCachedTool = { name: string; remoteName: string; description: string; schema?: unknown };
+export type McpServer = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  transport: "stdio" | "http";
+  command: string;
+  args: string[];
+  cwd: string;
+  envKeys: string[];
+  url: string;
+  toolCache: McpCachedTool[];
+  createdAt: number;
+  hasSecrets?: boolean;
+};
+export const mcpApi = {
+  list: () => invoke<McpServer[]>("mcp_list"),
+  save: (server: Partial<McpServer> & Pick<McpServer, "name" | "transport">, secrets?: Record<string, string>) =>
+    invoke<McpServer>("mcp_save", { server, secrets: secrets ?? null }),
+  remove: (id: string) => invoke<void>("mcp_delete", { id }),
+  setEnabled: (id: string, enabled: boolean) => invoke<void>("mcp_set_enabled", { id, enabled }),
+  test: (id: string) => invoke<{ ok: boolean; tools: McpCachedTool[] }>("mcp_test", { id }),
+  setHttpAllowlist: (domains: string[]) => invoke<Settings>("mcp_set_http_allowlist", { domains }),
+};
+
+export type RdpHostRow = {
+  host: string;
+  username: string;
+  domain: string;
+  label: string;
+  hasPassword: boolean;
+  passwordLast4?: string | null;
+};
+export const rdpApi = {
+  list: () => invoke<RdpHostRow[]>("rdp_list_hosts"),
+  save: (host: { host: string; username: string; domain?: string; label?: string }, password?: string) =>
+    invoke<Settings>("rdp_save_host", { host, password: password ?? null }),
+  remove: (host: string, username: string) => invoke<Settings>("rdp_delete_host", { host, username }),
+};
+
 export type TaskSnapshot = { taskId: string; createdAt: number; restored: boolean; files: { path: string; created: boolean; restored: boolean }[] };
 export const snapApi = {
   list: (chatId: string) => invoke<TaskSnapshot[]>("list_snapshots", { chatId }),
@@ -300,6 +371,7 @@ export type SiteStatus = { name: string; domains: string[]; bots: string[]; stat
 export const browserApi = {
   view: () => invoke<BrowserView>("browser_view"),
   openChrome: () => invoke<void>("open_bot_chrome"),
+  hideChrome: () => invoke<void>("hide_bot_chrome"),
   sites: () => invoke<SiteStatus[]>("web_sites"),
   addSite: (name: string, domains: string[], bots: string[]) => invoke<void>("add_web_site", { name, domains, bots }),
   updateSite: (name: string, domains: string[], bots: string[]) => invoke<void>("update_web_site", { name, domains, bots }),

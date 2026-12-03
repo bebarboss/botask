@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::AppHandle;
@@ -38,6 +39,8 @@ pub struct Browser {
     pub nodes: HashMap<i64, (String, String)>,
     /// last text typed per ref (shown on the approval card of a send button)
     pub typed: Option<(i64, String)>,
+    /// OS pid of the Chrome process we spawned (None if we attached to an already-running one)
+    pub root_pid: Option<u32>,
 }
 
 pub fn find_chrome() -> Option<PathBuf> {
@@ -91,8 +94,9 @@ impl Browser {
         let chrome = find_chrome().ok_or_else(|| AppError::new("no_chrome", "ไม่พบ Google Chrome ในเครื่องนี้ — ติดตั้ง Chrome ก่อน"))?;
         let _ = std::fs::remove_file(profile.join("DevToolsActivePort"));
         std::fs::create_dir_all(profile)?;
-        // the bot's Chrome keeps running when BotAsk closes (the user may be using it)
-        std::process::Command::new(&chrome)
+        // Start minimized: bot work stays in the background until the user asks to see the window.
+        // Closing BotAsk kills this Chrome (see `shutdown_bot_chrome`).
+        let child = std::process::Command::new(&chrome)
             .arg(format!("--user-data-dir={}", profile.display()))
             .args([
                 "--remote-debugging-port=0",
@@ -102,17 +106,23 @@ impl Browser {
                 "--disable-sync",
                 "--disable-background-networking",
                 "--disable-features=Translate,OptimizationHints,MediaRouter",
+                "--start-minimized",
                 "about:blank",
             ])
             .spawn()
             .map_err(|e| AppError::new("chrome", format!("เปิด Chrome ไม่ได้: {e}")))?;
+        let root_pid = child.id();
         for _ in 0..60 {
             tokio::time::sleep(Duration::from_millis(250)).await;
             if let Some((port, path)) = read_port_file(profile) {
                 let cdp = Cdp::connect(&format!("ws://127.0.0.1:{port}{path}")).await?;
-                return Self::attach(cdp).await;
+                let mut b = Self::attach(cdp).await?;
+                b.root_pid = Some(root_pid);
+                let _ = b.set_visible(false).await; // ensure minimized even if --start-minimized was ignored
+                return Ok(b);
             }
         }
+        let _ = kill_pid_tree(root_pid);
         Err(AppError::new("chrome", "Chrome ไม่เปิด DevTools ภายใน 15 วินาที"))
     }
 
@@ -126,9 +136,35 @@ impl Browser {
             Some(t) => t,
             None => cdp.call(None, "Target.createTarget", json!({"url": "about:blank"})).await?["targetId"].as_str().unwrap_or_default().to_string(),
         };
-        let mut b = Browser { cdp, session: String::new(), target_id: String::new(), last: HashMap::new(), nodes: HashMap::new(), typed: None };
+        let mut b = Browser {
+            cdp,
+            session: String::new(),
+            target_id: String::new(),
+            last: HashMap::new(),
+            nodes: HashMap::new(),
+            typed: None,
+            root_pid: None,
+        };
         b.switch_to(&target_id).await?;
         Ok(b)
+    }
+
+    /// Show (`true`) or minimize to background (`false`) the bot Chrome window via CDP.
+    pub async fn set_visible(&self, visible: bool) -> AppResult<()> {
+        let w = self
+            .cdp
+            .call(None, "Browser.getWindowForTarget", json!({"targetId": self.target_id}))
+            .await?;
+        let window_id = w.get("windowId").and_then(|v| v.as_i64()).ok_or_else(|| AppError::new("chrome", "ไม่พบหน้าต่าง Chrome"))?;
+        let state = if visible { "normal" } else { "minimized" };
+        self.cdp
+            .call(None, "Browser.setWindowBounds", json!({"windowId": window_id, "bounds": {"windowState": state}}))
+            .await?;
+        if visible {
+            let _ = self.cdp.call(None, "Target.activateTarget", json!({"targetId": self.target_id})).await;
+            let _ = self.send("Page.bringToFront", json!({})).await;
+        }
+        Ok(())
     }
 
     pub async fn switch_to(&mut self, target_id: &str) -> AppResult<()> {
@@ -471,6 +507,134 @@ pub fn publish_view(app: &AppHandle, f: impl FnOnce(&mut BrowserView)) {
         v.clone()
     };
     emit(app, "browser-view", v);
+}
+
+/// Connect or relaunch the bot Chrome (always starts minimized). Marks it as wanted
+/// until BotAsk exits so closing the window just brings a background instance back.
+pub async fn ensure_browser(app: &AppHandle) -> AppResult<()> {
+    let st = state(app);
+    st.chrome_wanted.store(true, Ordering::SeqCst);
+    spawn_chrome_keeper(app.clone());
+    let mut g = st.browser.lock().await;
+    if !g.as_ref().map(|b| !b.cdp.is_closed()).unwrap_or(false) {
+        *g = Some(Browser::launch(&st.chrome_profile_dir()).await?);
+    }
+    Ok(())
+}
+
+fn spawn_chrome_keeper(app: AppHandle) {
+    let st = state(&app);
+    if st
+        .chrome_keeper_started
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let st = state(&app);
+            if !st.chrome_wanted.load(Ordering::SeqCst) {
+                continue;
+            }
+            let need = {
+                let g = st.browser.lock().await;
+                !g.as_ref().map(|b| !b.cdp.is_closed()).unwrap_or(false)
+            };
+            if !need {
+                continue;
+            }
+            // User closed the Chrome window — bring it back minimized so CDP work continues.
+            match Browser::launch(&st.chrome_profile_dir()).await {
+                Ok(b) => {
+                    if !st.chrome_wanted.load(Ordering::SeqCst) {
+                        if let Some(pid) = b.root_pid {
+                            kill_pid_tree(pid);
+                        }
+                        continue;
+                    }
+                    *st.browser.lock().await = Some(b);
+                    publish_view(&app, |v| {
+                        v.running = true;
+                    });
+                }
+                Err(_) => {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            }
+        }
+    });
+}
+
+fn kill_pid_tree(pid: u32) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .creation_flags(0x0800_0000)
+            .status();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = pid;
+    }
+}
+
+/// Kill every Chrome process whose command line points at our bot profile.
+fn kill_chrome_with_profile(profile: &Path) {
+    let needle = profile.to_string_lossy().replace('/', "\\");
+    if needle.is_empty() {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Escape single quotes for PowerShell
+        let n = needle.replace('\'', "''");
+        let script = format!(
+            "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | \
+             Where-Object {{ $_.CommandLine -and $_.CommandLine -like '*{n}*' }} | \
+             ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}"
+        );
+        let _ = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .creation_flags(0x0800_0000)
+            .status();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = needle;
+    }
+}
+
+/// Drop the CDP handle and stop the bot's Chrome. Called when BotAsk exits.
+pub fn shutdown_bot_chrome(app: &AppHandle) {
+    let st = state(app);
+    st.chrome_wanted.store(false, Ordering::SeqCst);
+    let profile = st.chrome_profile_dir();
+    let pid = match st.browser.try_lock() {
+        Ok(mut g) => {
+            let pid = g.as_ref().and_then(|b| b.root_pid);
+            *g = None;
+            pid
+        }
+        Err(_) => None,
+    };
+    if let Some(pid) = pid {
+        kill_pid_tree(pid);
+    }
+    kill_chrome_with_profile(&profile);
+    publish_view(app, |v| {
+        v.running = false;
+        v.url.clear();
+        v.title.clear();
+        v.tree.clear();
+        v.next.clear();
+        v.tabs = 0;
+        v.highlight = None;
+    });
 }
 
 // ---------------------------------------------------------------- Connect: logged-in sites

@@ -5,6 +5,7 @@ import { ArrowUp, Ban, Check, ChevronDown, CircleSlash, FolderOpen, Loader2, Pap
 import { AgentEvent, Bot, ChatDetail, chatApi, Checkpoint, errMsg, GatewayStatus, Message, QuotaWait, Task } from "../lib/api";
 import { useApp } from "../lib/store";
 import { ApprovalCard } from "./ApprovalCard";
+import { AskUserCard, isAskUser } from "./AskUserCard";
 import { Avatar, AvatarStack } from "./Avatar";
 import { FileCard, FileMeta } from "./FileCard";
 import { RichText, splitVariants } from "./RichText";
@@ -508,11 +509,11 @@ function TaskBlock({
       {files.map((f) => (
         <FileCard key={f.path} f={f} />
       ))}
-      {approvals.map((a) => (
-        <ApprovalCard key={a.id} a={a} hasWorkspace={hasWorkspace} onDone={onChange} />
-      ))}
+      {approvals.map((a) =>
+        isAskUser(a) ? <AskUserCard key={a.id} a={a} onDone={onChange} /> : <ApprovalCard key={a.id} a={a} hasWorkspace={hasWorkspace} onDone={onChange} />,
+      )}
       {notices.map((m) => (
-        <div key={m.id} className="notice danger" role="alert">
+        <div key={m.id} className={`notice ${m.meta?.modelSwitch ? "" : "danger"}`} role={m.meta?.modelSwitch ? "status" : "alert"}>
           {m.content}
         </div>
       ))}

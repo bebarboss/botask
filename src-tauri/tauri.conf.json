@@ -36,7 +36,7 @@
     "shortDescription": "agent บนเครื่องผ่าน gateway องค์กร",
     "longDescription": "BotAsk ให้บอทใช้เครื่องมือบนเครื่อง (ไฟล์ PowerShell เอกสาร Chrome แอป Windows) โดยมีสมองคือ LiteLLM gateway ขององค์กร",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
-    "externalBin": ["binaries/llama-server"],
+    "externalBin": ["binaries/llama-server", "binaries/botask-rdp"],
     "resources": { "binaries/llama-dlls/": "llama-dlls/" },
     "windows": {
       "digestAlgorithm": "sha256",

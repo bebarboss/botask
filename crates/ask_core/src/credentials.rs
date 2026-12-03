@@ -33,6 +33,16 @@ impl Credentials {
         Ok(())
     }
 
+    /// Store any secret string (MCP env, passwords) — no virtual-key format check.
+    pub fn set_raw(&self, value: &str) -> AppResult<()> {
+        let v = value.trim();
+        if v.is_empty() {
+            return Err(AppError::new("secret_empty", "ค่าว่าง"));
+        }
+        self.entry()?.set_password(v)?;
+        Ok(())
+    }
+
     pub fn get(&self) -> AppResult<Option<String>> {
         match self.entry()?.get_password() {
             Ok(k) => Ok(Some(k)),

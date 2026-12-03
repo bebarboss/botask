@@ -56,6 +56,16 @@ pub enum Decision {
     Workspace,
     /// ปฏิเสธ / ข้าม (reason goes back to the bot)
     Deny { reason: Option<String> },
+    /// answer to `ask_user` (free text or a chosen option)
+    Answer { text: String },
+}
+
+/// Why the task is waiting — approval card vs clarifying question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WaitingKind {
+    #[default]
+    Approval,
+    UserQuestion,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -93,9 +103,10 @@ pub struct AskInput<'a> {
     /// a Routine (nobody is watching the chat)
     pub unattended: bool,
     pub cancel: &'a CancellationToken,
+    pub waiting_kind: WaitingKind,
 }
 
-/// Show the approval card and wait for the user's decision.
+/// Show the approval / question card and wait for the user's decision.
 pub async fn ask(input: AskInput<'_>) -> AppResult<Decision> {
     let st = state(input.app);
     let id = uuid::Uuid::new_v4().to_string();
@@ -116,19 +127,34 @@ pub async fn ask(input: AskInput<'_>) -> AppResult<Decision> {
         args: input.args.clone(),
     };
     let (tx, rx) = tokio::sync::oneshot::channel();
+    let wait_state = match input.waiting_kind {
+        WaitingKind::UserQuestion => "waiting_user",
+        WaitingKind::Approval => "waiting",
+    };
     {
         let conn = st.db.lock();
         conn.execute(
             "INSERT INTO approvals(id,task_id,chat_id,bot_id,tool,detail,status,created_at) VALUES(?1,?2,?3,?4,?5,?6,'pending',?7)",
             rusqlite::params![id, input.task_id, input.chat_id, input.bot_id, input.tool, serde_json::to_string(&view)?, view.created_at],
         )?;
-        conn.execute("UPDATE tasks SET status='waiting' WHERE id=?1", [input.task_id])?;
+        conn.execute("UPDATE tasks SET status=?2 WHERE id=?1", rusqlite::params![input.task_id, wait_state])?;
+        // keep a checkpoint so "ทำต่อ" still works if the app closes while waiting
+        if let Ok(Some(mut cp)) = crate::checkpoint::load(&conn, input.chat_id) {
+            cp.state = wait_state.into();
+            cp.waiting_until = None;
+            let _ = crate::checkpoint::save(&conn, &cp);
+        }
     }
     st.approvals.lock().insert(id.clone(), tx);
     emit(input.app, "approval", &view);
     emit(input.app, "approvals-changed", pending_count(input.app));
     if input.unattended || !st.window_visible.load(Ordering::SeqCst) {
-        crate::notify::notify(input.app, &format!("{} รออนุมัติ", input.bot_name), &view.title);
+        let heading = match input.waiting_kind {
+            WaitingKind::UserQuestion => format!("{} มีคำถาม", input.bot_name),
+            WaitingKind::Approval => format!("{} รออนุมัติ", input.bot_name),
+        };
+        let body = if view.context.is_empty() { view.title.clone() } else { view.context.chars().take(120).collect() };
+        crate::notify::notify(input.app, &heading, &body);
     }
     let decision = tokio::select! {
         d = rx => d.map_err(|_| AppError::new("approval", "การขออนุมัติถูกยกเลิก"))?,
@@ -141,6 +167,10 @@ pub async fn ask(input: AskInput<'_>) -> AppResult<Decision> {
     {
         let conn = st.db.lock();
         conn.execute("UPDATE tasks SET status='running' WHERE id=?1", [input.task_id])?;
+        if let Ok(Some(mut cp)) = crate::checkpoint::load(&conn, input.chat_id) {
+            cp.state = "running".into();
+            let _ = crate::checkpoint::save(&conn, &cp);
+        }
     }
     Ok(decision)
 }
@@ -166,6 +196,7 @@ pub fn decide_approval(app: AppHandle, id: String, decision: Decision) -> AppRes
     let tx = st.approvals.lock().remove(&id).ok_or_else(|| AppError::new("approval_gone", "รายการนี้หมดอายุแล้ว (งานหยุดไปแล้ว)"))?;
     let (status, reason) = match &decision {
         Decision::Deny { reason } => ("denied", reason.clone()),
+        Decision::Answer { text } => ("answered", Some(text.clone())),
         _ => ("approved", None),
     };
     resolve_row(&app, &id, status, reason.as_deref())?;
@@ -246,6 +277,13 @@ fn preview_from_json(v: Value) -> Preview {
             value: v["value"].as_str().unwrap_or_default().into(),
         },
         Some("command") => Preview::Command { command: v["command"].as_str().unwrap_or_default().into() },
+        Some("question") => Preview::Question {
+            question: v["question"].as_str().unwrap_or_default().into(),
+            choices: v["choices"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+                .unwrap_or_default(),
+        },
         Some("diff") => Preview::Diff {
             path: v["path"].as_str().unwrap_or_default().into(),
             added: v["added"].as_u64().unwrap_or(0) as usize,
@@ -270,5 +308,49 @@ fn preview_from_json(v: Value) -> Preview {
                 .unwrap_or_default(),
         },
         _ => Preview::None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tools::{Assessment, Preview, Risk};
+    use crate::bots::Mode;
+
+    #[test]
+    fn ask_user_read_risk_runs_through_gate() {
+        let a = Assessment {
+            preview: Preview::Question { question: "วันไหน?".into(), choices: vec!["จ.".into()] },
+            title: "ถามผู้ใช้".into(),
+            ..Default::default()
+        };
+        assert_eq!(gate(Mode::Auto, Risk::Read, &a, true, false), Gate::Run);
+        assert_eq!(gate(Mode::Deny, Risk::Read, &a, true, false), Gate::Deny("ผู้ใช้ปิดสิทธิ์เครื่องมือนี้สำหรับบอทนี้".into()));
+    }
+
+    #[test]
+    fn question_preview_roundtrips_json() {
+        let v = serde_json::json!({
+            "kind": "question",
+            "question": "งบเท่าไหร่?",
+            "choices": ["ต่ำ", "สูง"]
+        });
+        match preview_from_json(v) {
+            Preview::Question { question, choices } => {
+                assert_eq!(question, "งบเท่าไหร่?");
+                assert_eq!(choices, vec!["ต่ำ", "สูง"]);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn answer_decision_serialises() {
+        let d = Decision::Answer { text: "พรุ่งนี้".into() };
+        let v = serde_json::to_value(&d).unwrap();
+        assert_eq!(v["kind"], "answer");
+        assert_eq!(v["text"], "พรุ่งนี้");
+        let back: Decision = serde_json::from_value(v).unwrap();
+        assert!(matches!(back, Decision::Answer { text } if text == "พรุ่งนี้"));
     }
 }

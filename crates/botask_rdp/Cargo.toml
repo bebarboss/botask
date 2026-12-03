@@ -1,0 +1,12 @@
+[package]
+name = "botask_rdp"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "RDP command marker protocol and session helpers for BotAsk"
+
+[dependencies]
+serde = { workspace = true }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]

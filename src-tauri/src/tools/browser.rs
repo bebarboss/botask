@@ -12,13 +12,9 @@ use std::time::Duration;
 type Guard<'a> = tokio::sync::MutexGuard<'a, Option<Browser>>;
 
 async fn ensure<'a>(ctx: &'a ToolCtx) -> AppResult<Guard<'a>> {
+    browser::ensure_browser(&ctx.app).await?;
     let st = state(&ctx.app).inner();
-    let mut g = st.browser.lock().await;
-    let alive = g.as_ref().map(|b| !b.cdp.is_closed()).unwrap_or(false);
-    if !alive {
-        *g = Some(Browser::launch(&st.chrome_profile_dir()).await?);
-    }
-    Ok(g)
+    Ok(st.browser.lock().await)
 }
 
 fn b<'a>(g: &'a mut Guard<'_>) -> &'a mut Browser {

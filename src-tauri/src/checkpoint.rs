@@ -31,7 +31,7 @@ pub struct Checkpoint {
     pub notes_files: Vec<String>,
     pub prompt_tokens: u64,
     pub completion_tokens: u64,
-    /// "running" | "waiting_quota" | "interrupted"
+    /// "running" | "waiting_quota" | "waiting" | "waiting_user" | "interrupted"
     pub state: String,
     /// unix ms when a quota wait should end
     pub waiting_until: Option<i64>,

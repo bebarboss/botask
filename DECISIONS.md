@@ -231,3 +231,66 @@
     llama-server.exe เป็น sidecar ข้าง exe แอป DLL อยู่ใน resources `llama-dlls/` (เปิดด้วย PATH + cwd ชี้โฟลเดอร์นั้น)
   - ทดสอบจริงบนเครื่องนี้: โหลดโมเดล ~71 วินาที OCR รูปภาษาไทย 3 บรรทัด ~122 วินาทีบน CPU (เครื่องกำลัง build อยู่ด้วย)
     อ่านถูกทุกตัวอักษร
+
+## M11 เครื่องมือถามกลับ (ask_user)
+- **เครื่องมือ** `ask_user(question, choices?)` อยู่ในกลุ่ม `core` (ทุกบอทมี) risk `read` · ผ่าน `approval::gate` ในแง่สิทธิ์ deny
+  แต่การ์ดคำถามอยู่ที่ `execute` (ไม่ขึ้นการ์ดอนุมัติซ้ำ แม้ตั้งโหมด ask)
+- **มีคนดู:** หยุด loop · แทรกการ์ดในแชท (และหน้ารออนุมัติ) · ตอบเป็นข้อความหรือกดตัวเลือก · `Decision::Answer`
+- **ไม่มีคนดู** (Routine / หน้าต่างซ่อน / autostart): notification "… มีคำถาม" · รายการค้างใน "รออนุมัติ" · checkpoint `waiting_user`
+- **ข้าม** = `Decision::Deny` → บอกบอทว่าผู้ใช้ข้าม ให้ทำต่อด้วยข้อมูลที่มี
+- **คำตอบไม่ห่อ marker ข้อมูลภายนอก** เพราะมาจากผู้ใช้ในแชทนี้โดยตรง (ต่างจากผลไฟล์/เว็บ)
+- **system prompt:** ถามเฉพาะเมื่อคำตอบจะเปลี่ยนวิธีและหาเองไม่ได้ · Routine อนุญาตให้ `ask_user` (รอในรออนุมัติ) แทนข้อความ "ห้ามถามคำถามกลับ"
+- **จำกัด:** คำถาม ≤ 2,000 ตัว · ตัวเลือก ≤ 6 ข้อ · ความยาวต่อข้อ ≤ 120 · ตัดตัวเลือกซ้ำ (ไม่สนตัวพิมพ์)
+- **UI:** `AskUserCard` ใช้ design tokens เดิมของการ์ดรออนุมัติ (ขอบ/พื้นเหลือง) ไอคอน `MessageCircleQuestion`
+
+## M12 ความจำและ workspace ประจำบอท
+- **โฟลเดอร์บอท:** `%APPDATA%\BotAsk\bots\<id>\` สร้างตอนบันทึกบอท · อยู่ใน `ToolCtx::allowed_roots` อัตโนมัติ · ลบบอทไม่ลบโฟลเดอร์ (กันข้อมูลผู้ใช้หาย) แต่ลบแถวความจำใน SQLite
+- **ความจำ:** ตาราง `memories` (id, bot_id, title, body, timestamps) · ค้นด้วย `LIKE` แบบไม่สนตัวพิมพ์ (ขนาดส่วนตัว ไม่ใส่ FTS ในรอบนี้)
+  เครื่องมือ `memory_save` (write) / `memory_search`·`memory_list` (read) / `memory_delete` (write) กลุ่ม `core`
+  หน้า Bot details มี section ดู/ลบ · ค่าเริ่มต้น write = ถามก่อนตาม risk
+- **ประวัติที่ย่อ:** `read_history` อ่านข้อความ `hidden=1` ในแชทปัจจุบัน + สรุปจาก `kv summary:<chat>` · `recall_messages` ค้นทุกแชทของบอท (1:1 และกลุ่มที่เป็นสมาชิก)
+  ผลห่อ marker ข้อมูลภายนอกเพราะเป็นเนื้อหาเก่าที่อาจมีข้อความจากไฟล์/เว็บปนอยู่
+- **system prompt:** บอกโฟลเดอร์ประจำบอท + เมื่อไรใช้ memory_* / read_history / recall_messages
+
+## M13 คิวงานและ ask_bot
+- **คิวต่อบอท** ตาราง `job_queue` · เมื่อ `send_message` ขณะแชทกำลังรัน → เก็บข้อความในแชทแล้ว enqueue (ไม่ error busy)
+  หลัง `run_chat` จบ → `drain_bot_queue` ดึงงานถัดไปถ้าแชทนั้นว่าง · UI หน้ารายละเอียดบอท: เรียง ↑↓ / ยกเลิก
+- **ask_bot:** กลุ่ม `core` · เปิดแชท 1:1 ของปลายทาง · รัน `run_task` แบบรอผล · ถ้าปลายทางกำลังยุ่ง → error ให้รอ/จัดคิว
+  ใช้ร่วมเพดาน `MAX_HANDOFFS` (6) กับ handoff · `queue::would_cycle` กันส่งวนใน `chain`
+- **handoff ในกลุ่ม:** ยังคิวต่อหลังจบคำตอบ · เพิ่มเช็ค cycle/depth เหมือน ask_bot
+- **TaskOpts** มี `hop_depth` + `chain` ส่งเข้า `ToolCtx`
+
+## M14 สลับโมเดลกลางงาน
+- **ฟิลด์** `fallback_model` ต่อบอท (ALTER COLUMN) · ว่าง = ไม่สลับ · ผ่าน gateway เดิมเท่านั้น
+- **เมื่อสลับ:** 429 สะสมเกิน 5 นาที (`FAILOVER_429_WAIT` → `model_failover`) หรือ error หลัง pause ของ gateway
+  (`unreachable` / `http_5xx` / `timeout` / `stream_broken` / `quota_exhausted`) และยังไม่เคยสลับในงานนี้
+- **หลังสลับ:** ใช้ประวัติแชทเดิม · บันทึก notice `modelSwitch` · ปรับ vision ตามโมเดลสำรอง · ซ่อน `screenshot`/`view_page` จาก specs
+- **ไม่มีสำรอง:** รอ 429 ตามเดิมสูงสุด 30 นาที แล้วหยุดพร้อม checkpoint
+
+## M15 MCP client (ปลั๊กอิน)
+- **หน้า Connect › ปลั๊กอิน** เพิ่ม/เปิด-ปิด/ทดสอบ/ลบเซิร์ฟเวอร์ MCP
+- **stdio** รันในเครื่องผ่าน `rmcp` (`TokioChildProcess`) · **HTTP** ใช้ streamable HTTP ของ rmcp เฉพาะเมื่อ host อยู่ใน `settings.mcp_http_allowlist` (ว่าง = ปิด)
+- **กลุ่มเครื่องมือ** `mcp` ต่อบอท · ค่าเริ่มต้น risk = Write (ถามก่อน) · ชื่อในโมเดล `mcp_<server>_<tool>`
+- **Secret** ของ env เก็บใน Credential Manager (`BotAsk/MCP/<id>/<KEY>`) · ตัดออกจาก error/log
+- **แคช** `tool_cache` ใน SQLite หลังกดทดสอบ — ใช้ใน permissions UI และตอนเริ่มงาน (เชื่อมต่อจริงตอนเรียกเครื่องมือ)
+- **ผลเครื่องมือ** ห่อ `wrap_data` เพราะมาจากภายนอก
+
+## M16 ปลั๊กอิน RDP (sidecar)
+- **crate** `botask_rdp` = โปรโตคอล marker (START/END + `EXIT:n` บน clipboard) · เทสต์ parse/wrap โดยไม่ต้องต่อเครื่องจริง
+- **sidecar** `botask-rdp` (`--json` สำหรับแอป, `--mcp` สำหรับ Connect › ปลั๊กอิน) · บันเดิลผ่าน `externalBin`
+- **เครื่องมือในแอป** `rdp_connect` / `rdp_run_command` / `rdp_status` / `rdp_disconnect` กลุ่ม `rdp`
+  · `rdp_run_command` = risk **external** (ถามทุกครั้ง)
+- **รหัสผ่าน** Credential Manager `BotAsk/RDP/<host>/<user>` · หน้า Connect › เครื่อง RDP
+- **session หลุด:** สถานะ `last_command_fate = unknown` · ห้ามรันคำสั่งล่าสุดซ้ำอัตโนมัติ
+- **IronRDP loop:** `ironrdp` 0.17 client + CLIPRDR (`ClipboardType::Enable` / WinClipboard) + FastPath input
+  · เธรด `current_thread` + LocalSet + Win32 message pump · รอ framebuffer แรกแล้วถือว่าพร้อม
+  · `run_command`: ตั้งคลิปบอร์ดท้องถิ่นเป็นสคริปต์ marker → Win+R → `powershell` → Ctrl+V → Enter → รอ marker กลับ
+  · mock ยังใช้ได้ด้วย `BOTASK_RDP_MOCK=1` (ไม่ต่อเครื่องจริง)
+  · จำกัด: ต้องล็อกอินเดสก์ท็อปได้ด้วย autologon / ไม่มีหน้าจอล็อกซ้อน · คลิปบอร์ดเครื่องผู้ใช้ถูกใช้ชั่วคราว
+
+## Chrome ของบอท — เบื้องหลัง
+- ค่าเริ่มต้น: เปิดด้วย `--start-minimized` + CDP `windowState=minimized` (บอททำงาน CDP ได้โดยไม่โผล่หน้าต่าง)
+- ปุ่ม "เปิด Chrome ของบอท" = `set_visible(true)` · "ย่อ Chrome เบื้องหลัง" = `minimized`
+- login เว็บจาก Connect บังคับโชว์หน้าต่าง
+- กดปิดหน้าต่าง Chrome → keeper เปิดใหม่แบบย่อภายใน ~1 วินาที (ทำงานเบื้องหลังต่อ)
+- ออกจาก BotAsk (tray ออก / ปิดจริง) → `chrome_wanted=false` + `shutdown_bot_chrome` ฆ่าโปรเซสของโปรไฟล์บอท

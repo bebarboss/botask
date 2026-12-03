@@ -22,6 +22,8 @@ pub fn group_label(g: &str) -> &'static str {
         "desktop" => "แอปบนเครื่อง (หน้าต่าง คลิก พิมพ์ OCR)",
         "terminal" => "PowerShell",
         "code" => "งานโค้ดในโฟลเดอร์โปรเจกต์",
+        "mcp" => "ปลั๊กอิน MCP ที่เปิดไว้ใน Connect",
+        "rdp" => "RDP แบบไม่แสดงหน้าจอ (เชื่อมต่อ / รันคำสั่ง)",
         _ => "",
     }
 }
@@ -72,6 +74,12 @@ pub fn initial_groups(text: &str, attachment_exts: &[String], has_workspace: boo
         if has_workspace {
             g.insert("terminal");
         }
+    }
+    if has_any(&t, &["mcp", "ปลั๊กอิน", "plugin"]) {
+        g.insert("mcp");
+    }
+    if has_any(&t, &["rdp", "remote desktop", "เดสก์ท็อประยะไกล", "เครื่องปลายทาง"]) {
+        g.insert("rdp");
     }
     let mut out: BTreeSet<String> = g.into_iter().map(str::to_string).collect();
     out.extend(used_groups.iter().cloned());
@@ -167,7 +175,15 @@ mod tests {
     use super::*;
 
     fn all() -> Vec<String> {
-        ["browser", "docs", "files", "terminal", "code", "desktop"].map(String::from).to_vec()
+        ["browser", "docs", "files", "terminal", "code", "desktop", "mcp", "rdp"].map(String::from).to_vec()
+    }
+
+    #[test]
+    fn mcp_keyword_loads_mcp_group() {
+        let g = initial_groups("ใช้ปลั๊กอิน mcp ช่วยดึงข้อมูล", &[], false, &[], &all());
+        assert!(g.contains("mcp") && g.contains("files"));
+        let g = initial_groups("สรุปไฟล์", &[], false, &[], &all());
+        assert!(!g.contains("mcp"));
     }
 
     #[test]
@@ -231,6 +247,7 @@ mod tests {
             Arc::new(Fake("click", Group::Browser)),
             Arc::new(Fake("ui_action", Group::Desktop)),
             Arc::new(Fake("powershell", Group::Terminal)),
+            Arc::new(Fake("mcp_demo_ping", Group::Mcp)),
         ];
         let enabled = all();
         let active: BTreeSet<String> = ["files".to_string(), "docs".to_string()].into();
@@ -238,7 +255,10 @@ mod tests {
         let names: Vec<&str> = some.iter().map(|s| s["function"]["name"].as_str().unwrap()).collect();
         assert_eq!(names, vec!["todo", "load_tools", "read", "create_xlsx"]);
         let d = some[1]["function"]["description"].as_str().unwrap();
-        assert!(d.contains("browser =") && d.contains("desktop =") && !d.contains("files ="), "{d}");
+        assert!(d.contains("browser =") && d.contains("desktop =") && d.contains("mcp =") && !d.contains("files ="), "{d}");
+        let with_mcp: BTreeSet<String> = ["mcp".to_string()].into();
+        let mcp_specs = specs_for(&tools, &with_mcp, &enabled);
+        assert!(mcp_specs.iter().any(|s| s["function"]["name"] == "mcp_demo_ping"));
         // descriptions and property descriptions are trimmed
         assert!(some[2]["function"]["description"].as_str().unwrap().chars().count() <= 260);
         assert!(some[2]["function"]["parameters"]["properties"]["path"]["description"].as_str().unwrap().chars().count() <= 90);
@@ -260,7 +280,10 @@ mod tests {
             }};
         }
         let all = [
-            spec!(todo::Todo), spec!(handoff::Handoff), spec!(LoadTools),
+            spec!(todo::Todo), spec!(ask_user::AskUser), spec!(ask_bot::AskBot),
+            spec!(memory::MemorySave), spec!(memory::MemorySearch), spec!(memory::MemoryList), spec!(memory::MemoryDelete),
+            spec!(history::ReadHistory), spec!(history::RecallMessages),
+            spec!(handoff::Handoff), spec!(LoadTools),
             spec!(fs::Read), spec!(fs::List), spec!(fs::Write), spec!(fs::Edit), spec!(fs::Glob), spec!(fs::Grep),
             spec!(data::InspectFile), spec!(data::ReadColumns), spec!(data::ReadRows), spec!(data::ReadPages),
             spec!(analyze::TableQuery), spec!(analyze::SummarizeRows), spec!(shell::PowerShell),

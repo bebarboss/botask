@@ -40,6 +40,8 @@ const settings: Settings = {
   ],
   webAllowlistOnly: true,
   alwaysAllowEditWorkspaces: [],
+  mcpHttpAllowlist: [],
+  rdpHosts: [],
 };
 
 const bot = (b: Partial<Bot> & Pick<Bot, "id" | "name" | "color">): Bot => ({
@@ -51,6 +53,7 @@ const bot = (b: Partial<Bot> & Pick<Bot, "id" | "name" | "color">): Bot => ({
   perms: {},
   domains: [],
   model: "",
+  fallbackModel: "",
   createdAt: now,
   ...b,
 });
@@ -192,6 +195,22 @@ const tasks: Task[] = [
 ];
 
 const approvals: Approval[] = [
+  {
+    id: "a-ask1",
+    taskId: "t-main",
+    chatId: "c-main",
+    botId: "b-main",
+    tool: "ask_user",
+    risk: "read",
+    title: "ถามผู้ใช้",
+    context: "จะส่งรายงานประจำสัปดาห์วันไหนดี?",
+    preview: { kind: "question", question: "จะส่งรายงานประจำสัปดาห์วันไหนดี?", choices: ["วันศุกร์นี้", "วันจันทร์หน้า", "เลื่อนไปก่อน"] },
+    index: 1,
+    total: 1,
+    status: "pending",
+    createdAt: now - 30_000,
+    args: { question: "จะส่งรายงานประจำสัปดาห์วันไหนดี?", choices: ["วันศุกร์นี้", "วันจันทร์หน้า", "เลื่อนไปก่อน"] },
+  },
   {
     id: "a-mk1",
     taskId: "t-mk",
@@ -351,6 +370,11 @@ const handlers: Record<string, (a: Args) => unknown> = {
   },
   set_main_bot: (a) => bots.forEach((b) => (b.isMain = b.id === a.id)),
   delete_bot: (a) => bots.splice(bots.findIndex((b) => b.id === a.id), 1) && null,
+  list_memories: () => [] as { id: string; botId: string; title: string; body: string; createdAt: number; updatedAt: number }[],
+  delete_memory: () => null,
+  list_bot_queue: () => [],
+  cancel_queue_job: () => null,
+  reorder_bot_queue: () => null,
 
   list_chats: () => chats.filter((c) => c.kind !== "routine"),
   open_bot_chat: (a) => {
@@ -392,17 +416,16 @@ const handlers: Record<string, (a: Args) => unknown> = {
   running_tasks: () => [],
   decide_approval: (a) => {
     const x = approvals.find((y) => y.id === a.id)!;
-    x.status = a.decision.kind === "deny" ? "denied" : "approved";
+    x.status = a.decision.kind === "deny" ? "denied" : a.decision.kind === "answer" ? "answered" : "approved";
     const t = tasks.find((y) => y.id === x.taskId);
     if (t) Object.assign(t, { status: "done", finishedAt: Date.now() });
-    messages.push(
-      msg(x.chatId, {
-        taskId: x.taskId,
-        botId: x.botId,
-        role: "assistant",
-        content: x.status === "approved" ? "(โหมดตัวอย่าง) ทำรายการที่อนุมัติแล้วเรียบร้อย" : `(โหมดตัวอย่าง) ข้ามรายการนี้แล้ว${a.decision.reason ? ` — เหตุผล: ${a.decision.reason}` : ""}`,
-      }),
-    );
+    const reply =
+      a.decision.kind === "answer"
+        ? `(โหมดตัวอย่าง) ได้คำตอบแล้ว: ${a.decision.text}`
+        : x.status === "approved"
+          ? "(โหมดตัวอย่าง) ทำรายการที่อนุมัติแล้วเรียบร้อย"
+          : `(โหมดตัวอย่าง) ข้ามรายการนี้แล้ว${a.decision.kind === "deny" && a.decision.reason ? ` — เหตุผล: ${a.decision.reason}` : ""}`;
+    messages.push(msg(x.chatId, { taskId: x.taskId, botId: x.botId, role: "assistant", content: reply }));
     emit("approval-resolved", a.id);
     emit("approvals-changed", approvals.filter((y) => y.status === "pending").length);
   },
@@ -424,8 +447,25 @@ const handlers: Record<string, (a: Args) => unknown> = {
 
   browser_view: () => browserView,
   open_bot_chrome: () => null,
+  hide_bot_chrome: () => null,
   web_sites: () => settings.webSites.map((w, i) => ({ ...w, status: ["ok", "ok", "expired", "none"][i] ?? "none" })),
   set_web_allowlist_only: (a) => ((settings.webAllowlistOnly = a.on), settings),
+  mcp_list: () => [],
+  mcp_save: () => {
+    throw new Error("โหมดตัวอย่างไม่รองรับ MCP");
+  },
+  mcp_delete: () => undefined,
+  mcp_set_enabled: () => undefined,
+  mcp_test: () => ({ ok: true, tools: [] }),
+  mcp_set_http_allowlist: (a) => {
+    settings.mcpHttpAllowlist = a.domains ?? [];
+    return settings;
+  },
+  rdp_list_hosts: () => [],
+  rdp_save_host: () => {
+    throw new Error("โหมดตัวอย่างไม่รองรับ RDP");
+  },
+  rdp_delete_host: () => settings,
 
   list_routines: (a) => routines.filter((r) => !a.botId || r.botId === a.botId),
   save_routine: (a) => {

@@ -1,6 +1,6 @@
 //! UI commands for the bot's Chrome and the Connect "logged-in sites" section.
 
-use crate::browser::{self, publish_view, Browser, BrowserView, SiteStatus};
+use crate::browser::{self, publish_view, BrowserView, SiteStatus};
 use crate::settings::WebSite;
 use crate::state::state;
 use ask_core::{AppError, AppResult};
@@ -8,12 +8,7 @@ use serde_json::json;
 use tauri::AppHandle;
 
 async fn ensure(app: &AppHandle) -> AppResult<()> {
-    let st = state(app);
-    let mut g = st.browser.lock().await;
-    if !g.as_ref().map(|b| !b.cdp.is_closed()).unwrap_or(false) {
-        *g = Some(Browser::launch(&st.chrome_profile_dir()).await?);
-    }
-    Ok(())
+    browser::ensure_browser(app).await
 }
 
 async fn open_tab(app: &AppHandle, url: &str) -> AppResult<()> {
@@ -40,21 +35,32 @@ pub fn browser_view(app: AppHandle) -> BrowserView {
     state(&app).browser_view.lock().clone()
 }
 
-/// "เปิด Chrome ของบอท": the user can log in or take over by hand.
+/// "เปิด Chrome ของบอท": show the window so the user can log in or take over by hand.
 #[tauri::command]
 pub async fn open_bot_chrome(app: AppHandle) -> AppResult<()> {
     ensure(&app).await?;
     let st = state(&app);
     let g = st.browser.lock().await;
     if let Some(b) = g.as_ref() {
-        let _ = b.cdp.call(None, "Target.activateTarget", json!({"targetId": b.target_id})).await;
-        let _ = b.send("Page.bringToFront", json!({})).await;
+        let _ = b.set_visible(true).await;
         let (u, t) = b.url_title().await;
         publish_view(&app, |v| {
             v.running = true;
             v.url = u;
             v.title = t;
         });
+    }
+    Ok(())
+}
+
+/// Minimize the bot's Chrome — CDP keeps working in the background until BotAsk exits.
+#[tauri::command]
+pub async fn hide_bot_chrome(app: AppHandle) -> AppResult<()> {
+    ensure(&app).await?;
+    let st = state(&app);
+    let g = st.browser.lock().await;
+    if let Some(b) = g.as_ref() {
+        let _ = b.set_visible(false).await;
     }
     Ok(())
 }
@@ -85,7 +91,12 @@ pub async fn add_web_site(app: AppHandle, name: String, domains: Vec<String>, bo
         s.web_sites.retain(|w| w.name != name);
         s.web_sites.push(WebSite { name, domains, bots });
     })?;
-    open_tab(&app, &format!("https://{first}")).await
+    open_tab(&app, &format!("https://{first}")).await?;
+    // login needs a visible window
+    if let Some(b) = state(&app).browser.lock().await.as_ref() {
+        let _ = b.set_visible(true).await;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -110,7 +121,11 @@ pub fn remove_web_site(app: AppHandle, name: String) -> AppResult<()> {
 pub async fn open_site_login(app: AppHandle, name: String) -> AppResult<()> {
     let site = state(&app).settings.read().web_sites.iter().find(|w| w.name == name).cloned().ok_or_else(|| AppError::new("site", "ไม่พบเว็บนี้"))?;
     let d = site.domains.first().cloned().unwrap_or_default();
-    open_tab(&app, &format!("https://{d}")).await
+    open_tab(&app, &format!("https://{d}")).await?;
+    if let Some(b) = state(&app).browser.lock().await.as_ref() {
+        let _ = b.set_visible(true).await;
+    }
+    Ok(())
 }
 
 /// "ออกจากระบบ": delete that site's cookies from the bot profile only.

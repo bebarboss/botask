@@ -3,9 +3,10 @@ import { listen } from "@tauri-apps/api/event";
 import { Approval, chatApi } from "../lib/api";
 import { useApp } from "../lib/store";
 import { ApprovalCard } from "../components/ApprovalCard";
+import { AskUserCard, isAskUser } from "../components/AskUserCard";
 import { Avatar } from "../components/Avatar";
 
-/** "รออนุมัติ": everything waiting for the user (e.g. from a Routine that ran while away). */
+/** "รออนุมัติ": tool approvals and ask_user questions waiting for the user. */
 export default function Approvals() {
   const { botById, go } = useApp();
   const [list, setList] = useState<Approval[]>([]);
@@ -28,7 +29,7 @@ export default function Approvals() {
         <div className="col" style={{ gap: 4 }}>
           <h1>รออนุมัติ</h1>
           <span className="dim" style={{ fontSize: 13 }}>
-            งานที่บอทขออนุญาตไว้ บอทจะรอจนกว่าคุณจะตอบ — แอปไม่อนุมัติเองเด็ดขาด
+            งานที่บอทขออนุญาตหรือมีคำถามค้างไว้ บอทจะรอจนกว่าคุณจะตอบ — แอปไม่อนุมัติเองเด็ดขาด
           </span>
         </div>
         {list.length === 0 && <div className="empty">ไม่มีรายการรออนุมัติ</div>}
@@ -44,7 +45,7 @@ export default function Approvals() {
                   ไปที่แชท
                 </button>
               </div>
-              <ApprovalCard a={a} onDone={load} />
+              {isAskUser(a) ? <AskUserCard a={a} onDone={load} /> : <ApprovalCard a={a} onDone={load} />}
             </div>
           );
         })}
@@ -53,10 +54,12 @@ export default function Approvals() {
             <h2 style={{ marginBottom: 6 }}>ล่าสุด</h2>
             {history.map((a) => (
               <div key={a.id} className="divider-row" style={{ padding: "8px 0" }}>
-                <span className={`dot ${a.status === "approved" ? "ok" : a.status === "denied" ? "err" : "off"}`} />
+                <span className={`dot ${a.status === "approved" || a.status === "answered" ? "ok" : a.status === "denied" ? "err" : "off"}`} />
                 <span className="grow">{a.title}</span>
                 <span className="small dim">{botById(a.botId)?.name}</span>
-                <span className="small dim">{a.status === "approved" ? "อนุญาต" : a.status === "denied" ? "ปฏิเสธ" : "หมดอายุ"}</span>
+                <span className="small dim">
+                  {a.status === "approved" ? "อนุญาต" : a.status === "answered" ? "ตอบแล้ว" : a.status === "denied" ? "ปฏิเสธ" : "หมดอายุ"}
+                </span>
               </div>
             ))}
           </section>

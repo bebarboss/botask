@@ -202,7 +202,7 @@ pub fn start(app: &AppHandle, r: &Routine) -> AppResult<String> {
     let app2 = app.clone();
     let (rid, bot, run2) = (r.id.clone(), r.bot_id.clone(), run_id.clone());
     tauri::async_runtime::spawn(async move {
-        let outs = agent::run_chat(&app2, &chat_id, vec![(bot, None)], TaskOpts { unattended: true, routine_id: Some(rid) }).await;
+        let outs = agent::run_chat(&app2, &chat_id, vec![(bot, None)], TaskOpts { unattended: true, routine_id: Some(rid), ..Default::default() }).await;
         let last = outs.last();
         let status = last.map(|o| o.status.clone()).unwrap_or_else(|| "error".into());
         let summary: String = match last {

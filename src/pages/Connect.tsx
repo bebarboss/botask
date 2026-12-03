@@ -2,6 +2,8 @@ import { ReactNode, useEffect, useState } from "react";
 import { Loader2, X } from "lucide-react";
 import { AppEntry, appsApi, errMsg } from "../lib/api";
 import { useApp } from "../lib/store";
+import { McpPlugins } from "../components/McpPlugins";
+import { RdpHosts } from "../components/RdpHosts";
 
 const EXTS = [".docx", ".xlsx", ".pdf", ".csv", ".pptx"];
 
@@ -52,7 +54,7 @@ export default function Connect({ webSection }: { webSection?: ReactNode }) {
         <div className="col" style={{ gap: 4 }}>
           <h1>Connect</h1>
           <span className="dim" style={{ fontSize: 13 }}>
-            แอปในเครื่องที่บอทใช้เปิดไฟล์ และเว็บที่ Chrome ของบอท login ไว้
+            แอปในเครื่อง · ปลั๊กอิน MCP · เครื่อง RDP · เว็บที่ Chrome ของบอท login ไว้
           </span>
         </div>
 
@@ -101,6 +103,9 @@ export default function Connect({ webSection }: { webSection?: ReactNode }) {
           </div>
           <span className="small dim">CaseAsk: ยังไม่เชื่อมต่อ — BotAsk ไม่อ่าน session หรือ cookie ของแอปอื่น</span>
         </section>
+
+        <McpPlugins />
+        <RdpHosts />
 
         {webSection}
       </div>

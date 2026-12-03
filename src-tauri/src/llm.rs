@@ -21,8 +21,48 @@ use tauri::AppHandle;
 const DEFAULT_429_WAIT_SECS: u64 = 20;
 /// Stop waiting after this much 429 time in one request; the task stops with a checkpoint.
 const MAX_429_WAIT: Duration = Duration::from_secs(30 * 60);
+/// With a fallback model configured, give up on the primary sooner so the agent can switch.
+pub const FAILOVER_429_WAIT: Duration = Duration::from_secs(5 * 60);
 /// Re-check the gate at least this often while waiting (settings may change, others finish).
 const POLL: Duration = Duration::from_secs(5);
+
+/// Limits for one `stream` / `complete` call.
+#[derive(Debug, Clone, Copy)]
+pub struct RetryLimits {
+    /// after this much cumulative 429 wait, return `model_failover` (or stop if no failover)
+    pub max_429: Duration,
+}
+
+impl Default for RetryLimits {
+    fn default() -> Self {
+        Self { max_429: MAX_429_WAIT }
+    }
+}
+
+impl RetryLimits {
+    pub fn with_failover() -> Self {
+        Self { max_429: FAILOVER_429_WAIT }
+    }
+}
+
+/// Whether the agent should try the bot's fallback model for this error.
+pub fn should_failover(err: &AppError) -> bool {
+    matches!(err.code.as_str(), "model_failover" | "quota_exhausted" | "unreachable" | "http_5xx" | "http_timeout" | "stream_broken")
+}
+
+#[cfg(test)]
+mod failover_tests {
+    use super::*;
+
+    #[test]
+    fn failover_codes() {
+        assert!(should_failover(&AppError::new("model_failover", "x")));
+        assert!(should_failover(&AppError::new("quota_exhausted", "x")));
+        assert!(should_failover(&AppError::new("unreachable", "x")));
+        assert!(!should_failover(&AppError::new("http_401", "x")));
+        assert!(!should_failover(&AppError::cancelled()));
+    }
+}
 
 /// Who is calling (for the log).
 #[derive(Debug, Clone, Default)]
@@ -142,6 +182,7 @@ struct Attempt<'a> {
     waited: Duration,
     n429: u32,
     wait_429: Duration,
+    limits: RetryLimits,
 }
 
 enum Step {
@@ -150,8 +191,17 @@ enum Step {
 }
 
 impl<'a> Attempt<'a> {
-    fn new(info: &'a CallInfo, req: &'a ChatRequest) -> Self {
-        Self { info, req, need: tokens::request(req), prompt_est: tokens::prompt(req), waited: Duration::ZERO, n429: 0, wait_429: Duration::ZERO }
+    fn new(info: &'a CallInfo, req: &'a ChatRequest, limits: RetryLimits) -> Self {
+        Self {
+            info,
+            req,
+            need: tokens::request(req),
+            prompt_est: tokens::prompt(req),
+            waited: Duration::ZERO,
+            n429: 0,
+            wait_429: Duration::ZERO,
+            limits,
+        }
     }
 
     /// Wait for room, then reserve. Returns the reservation id.
@@ -182,10 +232,21 @@ impl<'a> Attempt<'a> {
                 self.n429 += 1;
                 let secs = e.retry_after_secs.unwrap_or_else(|| (DEFAULT_429_WAIT_SECS << (self.n429 - 1).min(2)).min(60)).max(1);
                 self.wait_429 += Duration::from_secs(secs);
-                if self.wait_429 > MAX_429_WAIT {
-                    let msg = format!("gateway ตอบ 429 ต่อเนื่องเกิน {} นาที — หยุดงานไว้ก่อน กด \"ทำต่อ\" ได้เมื่อโควตาว่าง", MAX_429_WAIT.as_secs() / 60);
+                if self.wait_429 > self.limits.max_429 {
+                    let mins = self.limits.max_429.as_secs().max(60) / 60;
+                    let (code, msg) = if self.limits.max_429 < MAX_429_WAIT {
+                        (
+                            "model_failover",
+                            format!("gateway ตอบ 429 เกิน {mins} นาทีบนโมเดลนี้ — จะลองโมเดลสำรองถ้ามี"),
+                        )
+                    } else {
+                        (
+                            "quota_exhausted",
+                            format!("gateway ตอบ 429 ต่อเนื่องเกิน {mins} นาที — หยุดงานไว้ก่อน กด \"ทำต่อ\" ได้เมื่อโควตาว่าง"),
+                        )
+                    };
                     self.log(app, None, Some(&msg));
-                    return Step::Done(Err(AppError::new("quota_exhausted", msg)));
+                    return Step::Done(Err(AppError::new(code, msg)));
                 }
                 st.quota.lock().block_until(mono_ms() + secs * 1000);
                 Step::Resend
@@ -211,8 +272,9 @@ pub async fn stream(
     on_status: &mut (dyn FnMut(GatewayStatus) + Send),
     on_wait: OnWait<'_>,
     cancel: &CancellationToken,
+    limits: RetryLimits,
 ) -> AppResult<ChatResult> {
-    let mut a = Attempt::new(info, req);
+    let mut a = Attempt::new(info, req, limits);
     let mut first = true;
     loop {
         let id = a.before_send(app, cancel, on_wait).await?;
@@ -228,8 +290,27 @@ pub async fn stream(
 }
 
 /// Non-streaming call (summaries, chunk analysis, tests).
-pub async fn complete(app: &AppHandle, info: &CallInfo, gw: &Gateway, req: &ChatRequest, cancel: &CancellationToken, on_wait: OnWait<'_>) -> AppResult<ChatResult> {
-    let mut a = Attempt::new(info, req);
+pub async fn complete(
+    app: &AppHandle,
+    info: &CallInfo,
+    gw: &Gateway,
+    req: &ChatRequest,
+    cancel: &CancellationToken,
+    on_wait: OnWait<'_>,
+) -> AppResult<ChatResult> {
+    complete_with(app, info, gw, req, cancel, on_wait, RetryLimits::default()).await
+}
+
+pub async fn complete_with(
+    app: &AppHandle,
+    info: &CallInfo,
+    gw: &Gateway,
+    req: &ChatRequest,
+    cancel: &CancellationToken,
+    on_wait: OnWait<'_>,
+    limits: RetryLimits,
+) -> AppResult<ChatResult> {
+    let mut a = Attempt::new(info, req, limits);
     loop {
         let id = a.before_send(app, cancel, on_wait).await?;
         let res = tokio::select! {

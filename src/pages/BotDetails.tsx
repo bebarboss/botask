@@ -1,7 +1,8 @@
 import { ReactNode, useEffect, useState } from "react";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { Star, Trash2, X } from "lucide-react";
-import { Bot, botApi, errMsg, Mode, ToolInfo, toolApi } from "../lib/api";
+import { listen } from "@tauri-apps/api/event";
+import { Bot, botApi, errMsg, Memory, Mode, QueueJob, ToolInfo, toolApi } from "../lib/api";
 import { useApp } from "../lib/store";
 import { Avatar } from "../components/Avatar";
 import { COLORS } from "../components/NewBotDialog";
@@ -15,6 +16,8 @@ const GROUP_ROWS: { id: string; label: string; hint: string; presets: [Preset, s
   { id: "code", label: "เครื่องมือโค้ด", hint: "ค้นไฟล์ (glob, grep) · เคารพ .gitignore", presets: [["default", "อ่านเอง"], ["ask", "ถามทุกครั้ง"], ["off", "ปิด"]] },
   { id: "terminal", label: "Terminal (PowerShell)", hint: "รันคำสั่งบนเครื่องนี้ · มี deny list", presets: [["default", "ถามทุกครั้ง"], ["auto", "ทำได้เลย"], ["off", "ปิด"]] },
   { id: "desktop", label: "แอปบนเดสก์ท็อป", hint: "ผ่าน UI Automation · OCR สำรอง", presets: [["off", "ปิด"], ["default", "ถามทุกครั้ง"]] },
+  { id: "mcp", label: "ปลั๊กอิน MCP", hint: "เครื่องมือจากเซิร์ฟเวอร์ในหน้า Connect · ถามก่อนทุกครั้งเป็นค่าเริ่มต้น", presets: [["off", "ปิด"], ["default", "ถามทุกครั้ง"], ["auto", "ทำได้เลย"]] },
+  { id: "rdp", label: "RDP", hint: "เครื่องปลายทางใน Connect · รันคำสั่งถามทุกครั้ง (external)", presets: [["off", "ปิด"], ["default", "ถามก่อนเชื่อม · รันคำสั่งถามเสมอ"]] },
 ];
 
 function currentPreset(bot: Bot, group: string, tools: ToolInfo[]): Preset {
@@ -46,6 +49,24 @@ export default function BotDetails({ botId, routines }: { botId: string; routine
   const [domain, setDomain] = useState("");
   const [editing, setEditing] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
+  const [memories, setMemories] = useState<Memory[]>([]);
+  const [queue, setQueue] = useState<QueueJob[]>([]);
+
+  async function loadMemories(id: string) {
+    try {
+      setMemories(await botApi.memories(id));
+    } catch {
+      setMemories([]);
+    }
+  }
+
+  async function loadQueue(id: string) {
+    try {
+      setQueue(await botApi.queue(id));
+    } catch {
+      setQueue([]);
+    }
+  }
 
   useEffect(() => {
     botApi.get(botId).then((b) => {
@@ -53,6 +74,14 @@ export default function BotDetails({ botId, routines }: { botId: string; routine
       setRole(b.role);
     });
     toolApi.list().then(setTools);
+    loadMemories(botId);
+    loadQueue(botId);
+    const sub = listen<string>("queue-changed", (e) => {
+      if (e.payload === botId) loadQueue(botId);
+    });
+    return () => {
+      sub.then((u) => u());
+    };
   }, [botId]);
 
   async function persist(next: Bot) {
@@ -142,9 +171,9 @@ export default function BotDetails({ botId, routines }: { botId: string; routine
               บันทึกคำสั่ง
             </button>
           )}
-          <div className="row wrap" style={{ gap: 12, paddingTop: 6 }}>
+          <div className="row wrap" style={{ gap: 12, paddingTop: 6, alignItems: "center" }}>
             <label htmlFor="bd-model" className="small dim">
-              โมเดล
+              โมเดลหลัก
             </label>
             <select id="bd-model" className="select" style={{ width: "auto", minHeight: 38 }} value={bot.model} onChange={(e) => persist({ ...bot, model: e.target.value })}>
               <option value="">ค่าเริ่มต้น ({settings.defaultModel})</option>
@@ -156,6 +185,26 @@ export default function BotDetails({ botId, routines }: { botId: string; routine
                   </option>
                 ))}
             </select>
+            <label htmlFor="bd-fallback" className="small dim">
+              โมเดลสำรอง
+            </label>
+            <select
+              id="bd-fallback"
+              className="select"
+              style={{ width: "auto", minHeight: 38 }}
+              value={bot.fallbackModel || ""}
+              onChange={(e) => persist({ ...bot, fallbackModel: e.target.value })}
+            >
+              <option value="">ไม่สลับอัตโนมัติ</option>
+              {settings.models
+                .filter((m) => m.id !== (bot.model || settings.defaultModel))
+                .map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name || m.id}
+                  </option>
+                ))}
+            </select>
+            <span className="small dim">เมื่อหลักล่มหรือโดน 429 นาน จะสลับอัตโนมัติ (gateway เดิม)</span>
           </div>
         </section>
 
@@ -252,6 +301,110 @@ export default function BotDetails({ botId, routines }: { botId: string; routine
                 })}
             </div>
           </details>
+        </section>
+
+        <section className="section" style={{ gap: 8 }}>
+          <h2 style={{ marginBottom: 4 }}>คิวงาน</h2>
+          <span className="small dim">งานที่เข้าคิวตอนบอทกำลังทำงาน · จัดลำดับหรือยกเลิกได้</span>
+          {queue.length === 0 ? (
+            <div className="empty" style={{ padding: "12px 0" }}>
+              ไม่มีงานในคิว
+            </div>
+          ) : (
+            queue.map((j, i) => (
+              <div key={j.id} className="divider-row" style={{ gap: 10 }}>
+                <span className="mono small dim">{i + 1}</span>
+                <div className="col grow" style={{ gap: 2, minWidth: 0 }}>
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{j.payload?.text || "(ไม่มีข้อความ)"}</span>
+                  <span className="small dim">{j.kind === "ask_bot" ? "จากบอทอื่น" : "จากคุณ"} · {new Date(j.createdAt).toLocaleString("th-TH")}</span>
+                </div>
+                <button
+                  className="btn sm quiet"
+                  disabled={i === 0}
+                  aria-label="เลื่อนขึ้น"
+                  onClick={async () => {
+                    const ids = queue.map((x) => x.id);
+                    [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
+                    try {
+                      await botApi.reorderQueue(bot.id, ids);
+                      await loadQueue(bot.id);
+                    } catch (e) {
+                      toast(errMsg(e));
+                    }
+                  }}
+                >
+                  ↑
+                </button>
+                <button
+                  className="btn sm quiet"
+                  disabled={i >= queue.length - 1}
+                  aria-label="เลื่อนลง"
+                  onClick={async () => {
+                    const ids = queue.map((x) => x.id);
+                    [ids[i], ids[i + 1]] = [ids[i + 1], ids[i]];
+                    try {
+                      await botApi.reorderQueue(bot.id, ids);
+                      await loadQueue(bot.id);
+                    } catch (e) {
+                      toast(errMsg(e));
+                    }
+                  }}
+                >
+                  ↓
+                </button>
+                <button
+                  className="icon-btn"
+                  aria-label="ยกเลิกงานในคิว"
+                  onClick={async () => {
+                    try {
+                      await botApi.cancelQueueJob(bot.id, j.id);
+                      await loadQueue(bot.id);
+                    } catch (e) {
+                      toast(errMsg(e));
+                    }
+                  }}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            ))
+          )}
+        </section>
+
+        <section className="section" style={{ gap: 8 }}>
+          <h2 style={{ marginBottom: 4 }}>ความจำของบอท</h2>
+          <span className="small dim">ใช้ร่วมกันทุกแชทของบอทนี้ · บอทบันทึกด้วย memory_save · คุณลบได้ที่นี่</span>
+          {memories.length === 0 ? (
+            <div className="empty" style={{ padding: "16px 0" }}>
+              ยังไม่มีความจำ
+            </div>
+          ) : (
+            memories.map((m) => (
+              <div key={m.id} className="divider-row" style={{ alignItems: "flex-start", gap: 12 }}>
+                <div className="col grow" style={{ gap: 4, minWidth: 0 }}>
+                  <span style={{ fontWeight: 500 }}>{m.title || "ไม่มีหัวข้อ"}</span>
+                  <span className="small dim" style={{ whiteSpace: "pre-wrap" }}>
+                    {m.body.length > 280 ? `${m.body.slice(0, 280)}…` : m.body}
+                  </span>
+                  <span className="small dim mono">{new Date(m.updatedAt).toLocaleString("th-TH")}</span>
+                </div>
+                <button
+                  className="icon-btn"
+                  aria-label={`ลบความจำ ${m.title || m.id}`}
+                  onClick={async () => {
+                    try {
+                      await botApi.deleteMemory(bot.id, m.id);
+                      await loadMemories(bot.id);
+                    } catch (e) {
+                      toast(errMsg(e));
+                    }
+                  }}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            ))
+          )}
         </section>
 
         {routines}

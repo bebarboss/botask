@@ -71,6 +71,10 @@ pub fn emit_ev(app: &AppHandle, chat_id: &str, task_id: &str, bot_id: &str, kind
 pub struct TaskOpts {
     pub unattended: bool,
     pub routine_id: Option<String>,
+    /// handoff / ask_bot hops already used
+    pub hop_depth: usize,
+    /// bot ids in the current ask/handoff chain (includes the bot about to run)
+    pub chain: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -86,16 +90,14 @@ pub type Handoffs = Arc<Mutex<Vec<(String, String)>>>;
 // ---------------------------------------------------------------- commands
 
 /// Send a user message and start the bot(s). Returns immediately; progress arrives as events.
+/// If the chat is already running, the message is queued for the bot and drained when free.
 #[tauri::command]
 pub async fn send_message(app: AppHandle, chat_id: String, text: String, attachments: Vec<String>) -> AppResult<()> {
     let st = state(&app);
-    if st.running.lock().contains_key(&chat_id) {
-        return Err(AppError::new("busy", "บอทกำลังทำงานอยู่ — รอให้เสร็จหรือกดหยุดก่อน"));
-    }
     if text.trim().is_empty() && attachments.is_empty() {
         return Err(AppError::new("empty", "พิมพ์ข้อความก่อน"));
     }
-    let targets = {
+    let (targets, bot_for_queue, busy) = {
         let conn = st.db.lock();
         let chat = chats::get(&conn, &chat_id)?;
         let meta = attachment_meta(&attachments);
@@ -107,8 +109,21 @@ pub async fn send_message(app: AppHandle, chat_id: String, text: String, attachm
             let title: String = text.trim().chars().take(60).collect();
             conn.execute("UPDATE chats SET title=?2 WHERE id=?1", rusqlite::params![chat_id, title])?;
         }
-        targets_for(&conn, &chat, &text)?
+        let targets = targets_for(&conn, &chat, &text)?;
+        let bot_for_queue = targets.first().map(|(id, _)| id.clone()).or_else(|| chat.bot_id.clone());
+        let busy = st.running.lock().contains_key(&chat_id);
+        (targets, bot_for_queue, busy)
     };
+    if busy {
+        let bot_id = bot_for_queue.ok_or_else(|| AppError::new("busy", "บอทกำลังทำงานอยู่"))?;
+        let payload = json!({"text": text.trim(), "attachments": attachments});
+        {
+            let conn = st.db.lock();
+            crate::queue::enqueue(&conn, &bot_id, &chat_id, crate::queue::JobKind::User, payload)?;
+        }
+        emit(&app, "queue-changed", &bot_id);
+        return Ok(());
+    }
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
         run_chat(&app2, &chat_id, targets, TaskOpts::default()).await;
@@ -226,18 +241,55 @@ fn attachment_meta(paths: &[String]) -> Option<Value> {
 // ---------------------------------------------------------------- chat run (bots + handoffs)
 
 pub async fn run_chat(app: &AppHandle, chat_id: &str, targets: Vec<(String, Option<String>)>, opts: TaskOpts) -> Vec<TaskOutcome> {
+    let (outcomes, bots_touched) = run_chat_body(app, chat_id, targets, opts).await;
+    for bot_id in bots_touched {
+        schedule_drain(app, bot_id);
+    }
+    outcomes
+}
+
+/// The agent loop without scheduling the bot's job queue (avoids an async cycle with drain).
+async fn run_chat_body(app: &AppHandle, chat_id: &str, targets: Vec<(String, Option<String>)>, opts: TaskOpts) -> (Vec<TaskOutcome>, Vec<String>) {
     let st = state(app);
     let cancel = CancellationToken::new();
     st.running.lock().insert(chat_id.into(), Running { task_id: String::new(), bot_id: String::new(), cancel: cancel.clone() });
     let mut queue: VecDeque<(String, Option<String>)> = targets.into();
     let mut outcomes = Vec::new();
-    let mut hops = 0;
+    let mut hops = opts.hop_depth;
+    let mut chain = opts.chain.clone();
+    let mut bots_touched: Vec<String> = Vec::new();
     while let Some((bot_id, handoff)) = queue.pop_front() {
         if cancel.is_cancelled() {
             break;
         }
+        if handoff.is_some() && crate::queue::would_cycle(&chain, &bot_id) {
+            let _ = chats::add_message(
+                &st.db.lock(),
+                NewMessage {
+                    chat_id,
+                    task_id: None,
+                    bot_id: Some(&bot_id),
+                    role: "notice",
+                    content: "ข้าม handoff ที่จะส่งวนกลับไปบอทในสายงานนี้",
+                    tool_calls: None,
+                    tool_call_id: None,
+                    name: None,
+                    meta: Some(&json!({"error": true})),
+                },
+            );
+            continue;
+        }
+        if !bots_touched.contains(&bot_id) {
+            bots_touched.push(bot_id.clone());
+        }
+        if !chain.iter().any(|id| id == &bot_id) {
+            chain.push(bot_id.clone());
+        }
+        let mut task_opts = opts.clone();
+        task_opts.hop_depth = hops;
+        task_opts.chain = chain.clone();
         let handoffs: Handoffs = Arc::new(Mutex::new(Vec::new()));
-        let out = run_task(app, chat_id, &bot_id, handoff, &cancel, &opts, handoffs.clone()).await;
+        let out = run_task(app, chat_id, &bot_id, handoff, &cancel, &task_opts, handoffs.clone()).await;
         let stop = out.status != "done";
         outcomes.push(out);
         if stop {
@@ -245,7 +297,7 @@ pub async fn run_chat(app: &AppHandle, chat_id: &str, targets: Vec<(String, Opti
         }
         for h in handoffs.lock().drain(..) {
             hops += 1;
-            if hops > MAX_HANDOFFS {
+            if hops > MAX_HANDOFFS || crate::queue::would_cycle(&chain, &h.0) {
                 break;
             }
             queue.push_back((h.0, Some(h.1)));
@@ -253,7 +305,52 @@ pub async fn run_chat(app: &AppHandle, chat_id: &str, targets: Vec<(String, Opti
     }
     st.running.lock().remove(chat_id);
     emit_ev(app, chat_id, "", "", EventKind::ChatIdle);
-    outcomes
+    (outcomes, bots_touched)
+}
+
+fn schedule_drain(app: &AppHandle, bot_id: String) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        drain_bot_queue(&app, &bot_id).await;
+    });
+}
+
+/// Start the next pending job for a bot, if any and if its chat is free.
+async fn drain_bot_queue(app: &AppHandle, bot_id: &str) {
+    let st = state(app);
+    let next_chat = {
+        let conn = st.db.lock();
+        match crate::queue::list_pending(&conn, bot_id) {
+            Ok(v) => v.into_iter().next().map(|j| j.chat_id),
+            Err(_) => None,
+        }
+    };
+    let Some(chat_id) = next_chat else {
+        emit(app, "queue-changed", bot_id);
+        return;
+    };
+    if st.running.lock().contains_key(&chat_id) {
+        return;
+    }
+    let job = {
+        let conn = st.db.lock();
+        match crate::queue::pop_next(&conn, bot_id) {
+            Ok(j) => j,
+            Err(_) => return,
+        }
+    };
+    let Some(job) = job else { return };
+    emit(app, "queue-changed", bot_id);
+    let bot = bot_id.to_string();
+    let chat = job.chat_id.clone();
+    let job_id = job.id.clone();
+    let (outcomes, touched) = run_chat_body(app, &chat, vec![(bot.clone(), None)], TaskOpts::default()).await;
+    let status = if outcomes.last().is_some_and(|o| o.status == "done") { "done" } else { "error" };
+    let _ = crate::queue::finish(&state(app).db.lock(), &job_id, status);
+    emit(app, "queue-changed", &bot);
+    for b in touched {
+        schedule_drain(app, b);
+    }
 }
 
 // ---------------------------------------------------------------- one task (one bot)
@@ -363,13 +460,23 @@ async fn run_task_inner(
     }
     emit_ev(app, chat_id, task_id, bot_id, EventKind::Started);
 
-    let model_id = if bot.model.is_empty() { settings.default_model.clone() } else { bot.model.clone() };
-    if model_id.is_empty() {
+    let primary = if bot.model.is_empty() { settings.default_model.clone() } else { bot.model.clone() };
+    if primary.is_empty() {
         return Err(AppError::new("no_model", "ยังไม่ได้เลือกโมเดล — ไปที่ ตั้งค่า › Gateway และโมเดล"));
     }
-    let minfo = settings.model_info(&model_id);
+    let fallback = {
+        let f = bot.fallback_model.trim();
+        if f.is_empty() || f == primary {
+            None
+        } else {
+            Some(f.to_string())
+        }
+    };
+    let mut model_id = primary.clone();
+    let mut minfo = settings.model_info(&model_id);
+    let mut switched_to_fallback = false;
     // the working window: the model's full context, or less when a context budget is set
-    let cw = match settings.context_budget {
+    let mut cw = match settings.context_budget {
         0 => minfo.context_window.max(8_000),
         b => minfo.context_window.max(8_000).min(b.max(16_000)),
     };
@@ -406,19 +513,25 @@ async fn run_task_inner(
         settings: settings.clone(),
         cancel: cancel.clone(),
         vision: minfo.vision,
+        unattended: opts.unattended,
+        hop_depth: opts.hop_depth,
+        chain: opts.chain.clone(),
         members: members.clone(),
         handoffs: handoffs.clone(),
         attachments,
         active_groups: active_groups.clone(),
     };
-    let tool_list = tools::tools_for(&ctx);
-    let by_name: HashMap<&'static str, ToolRef> = tool_list.iter().map(|t| (t.name(), t.clone())).collect();
+    let mcp_tools = crate::mcp::tools_from_cache(app);
+    let tool_list = tools::tools_for_with_mcp(&ctx, mcp_tools);
+    let by_name: HashMap<String, ToolRef> = tool_list.iter().map(|t| (t.name().to_string(), t.clone())).collect();
     let gw = st.gateway()?;
 
+    let bot_folder = crate::bots::bot_dir(app, bot_id);
     let agents_md = workspace.as_ref().and_then(|w| std::fs::read_to_string(w.join("AGENTS.md")).ok()).map(|s| s.chars().take(20_000).collect::<String>());
     let sys = prompt::system_prompt(&prompt::PromptCtx {
         bot: &bot,
         workspace: workspace.as_deref(),
+        bot_folder: Some(bot_folder.as_path()),
         agents_md,
         allowed_folders: &settings.allowed_folders,
         vision: minfo.vision,
@@ -446,8 +559,17 @@ async fn run_task_inner(
         if cancel.is_cancelled() {
             return Err(AppError::cancelled());
         }
-        // only the tool groups this task uses (load_tools adds more)
-        let specs = if minfo.tool_calling { tools::select::specs_for(&tool_list, &active_groups.lock(), &bot.tools) } else { vec![] };
+        // only the tool groups this task uses (load_tools adds more); drop vision tools when the model can't see
+        let specs = if minfo.tool_calling {
+            let list: Vec<ToolRef> = tool_list
+                .iter()
+                .filter(|t| vision || !matches!(t.name(), "screenshot" | "view_page"))
+                .cloned()
+                .collect();
+            tools::select::specs_for(&list, &active_groups.lock(), &bot.tools)
+        } else {
+            vec![]
+        };
         let mut messages = build_messages(app, &chat, &bot, &members, &sys, vision)?;
         let spec_est = est_value(&Value::Array(specs.clone()));
         let mut raw_est = est_messages(&messages) + spec_est;
@@ -492,7 +614,12 @@ async fn run_task_inner(
             emit_ev(&a2, &c2, &t2, &b2, EventKind::Gateway { status: s });
         };
         let mut on_wait = quota_waiter(app, chat_id, task_id, bot_id, cp.clone());
-        let res = match crate::llm::stream(app, &call, &gw, &req, &mut on_event, &mut on_status, &mut on_wait, cancel).await {
+        let retry_limits = if fallback.is_some() && !switched_to_fallback {
+            crate::llm::RetryLimits::with_failover()
+        } else {
+            crate::llm::RetryLimits::default()
+        };
+        let res = match crate::llm::stream(app, &call, &gw, &req, &mut on_event, &mut on_status, &mut on_wait, cancel, retry_limits).await {
             Ok(r) => r,
             // the model refused an image: remember it, continue with OCR text instead
             Err(e) if e.status == Some(400) && vision && has_images(&req.messages) => {
@@ -512,6 +639,43 @@ async fn run_task_inner(
                     continue;
                 }
                 return Err(e);
+            }
+            Err(e) if crate::llm::should_failover(&e) && !switched_to_fallback => {
+                let Some(fb) = fallback.clone() else {
+                    return Err(e);
+                };
+                let from = model_id.clone();
+                model_id = fb;
+                minfo = settings.model_info(&model_id);
+                cw = match settings.context_budget {
+                    0 => minfo.context_window.max(8_000),
+                    b => minfo.context_window.max(8_000).min(b.max(16_000)),
+                };
+                vision = minfo.vision;
+                switched_to_fallback = true;
+                retried_400 = false;
+                let note = format!("สลับโมเดลเป็น {model_id} แล้ว (เดิม {from}: {})", e.message.chars().take(80).collect::<String>());
+                let meta = json!({"modelSwitch": true, "from": from, "to": model_id});
+                {
+                    let conn = st.db.lock();
+                    chats::add_message(
+                        &conn,
+                        NewMessage {
+                            chat_id,
+                            task_id: Some(task_id),
+                            bot_id: Some(bot_id),
+                            role: "notice",
+                            content: &note,
+                            tool_calls: None,
+                            tool_call_id: None,
+                            name: None,
+                            meta: Some(&meta),
+                        },
+                    )?;
+                }
+                emit_ev(app, chat_id, task_id, bot_id, EventKind::TextReset);
+                emit_ev(app, chat_id, task_id, bot_id, EventKind::Message);
+                continue;
             }
             Err(e) => return Err(e),
         };
@@ -628,7 +792,18 @@ async fn run_task_inner(
                     let risk = a.risk.unwrap_or(t.risk());
                     let mode = bot.mode_for(t.name(), t.risk(), t.group());
                     let allowed = task_allowed(&st, task_id, t.name(), workspace.as_deref(), &st.settings());
-                    let g = if a.will_fail { Gate::Run } else { approval::gate(mode, risk, &a, chat.auto_review, allowed) };
+                    // ask_user pauses inside execute (question card); don't also show an approval card
+                    let g = if a.will_fail {
+                        Gate::Run
+                    } else if t.name() == "ask_user" {
+                        if mode == crate::bots::Mode::Deny {
+                            Gate::Deny("ผู้ใช้ปิดสิทธิ์เครื่องมือนี้สำหรับบอทนี้".into())
+                        } else {
+                            Gate::Run
+                        }
+                    } else {
+                        approval::gate(mode, risk, &a, chat.auto_review, allowed)
+                    };
                     (risk, g, a)
                 }
                 _ => (Risk::Read, Gate::Run, tools::Assessment::default()),
@@ -677,6 +852,7 @@ async fn run_task_inner(
                             total: total_ask,
                             unattended: opts.unattended,
                             cancel,
+                            waiting_kind: approval::WaitingKind::Approval,
                         })
                         .await?;
                         match decision {
@@ -692,6 +868,10 @@ async fn run_task_inner(
                                     None,
                                     vec![],
                                 );
+                            }
+                            Decision::Answer { text } => {
+                                // not expected for tool approvals; treat as a one-shot with the text
+                                apply_edit(&mut p.args, &p.assessment.preview, Some(text));
                             }
                             Decision::Once { edited } => apply_edit(&mut p.args, &p.assessment.preview, edited),
                             Decision::Task { edited } => {

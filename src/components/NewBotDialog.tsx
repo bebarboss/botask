@@ -18,6 +18,8 @@ export const TOOL_GROUPS: { id: string; label: string }[] = [
   { id: "terminal", label: "Terminal (PowerShell)" },
   { id: "code", label: "เครื่องมือโค้ด" },
   { id: "desktop", label: "แอปบนเดสก์ท็อป" },
+  { id: "mcp", label: "ปลั๊กอิน MCP" },
+  { id: "rdp", label: "RDP (เครื่องปลายทาง)" },
 ];
 
 /** "สร้างบอทใหม่" dialog: template chips, name + colour, role, tool groups. */
@@ -67,6 +69,7 @@ export function NewBotDialog() {
         perms: {},
         domains: [],
         model: "",
+        fallbackModel: "",
         createdAt: 0,
       };
       const b = await botApi.save(bot);

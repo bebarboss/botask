@@ -245,7 +245,7 @@
 - ห้ามส่งข้อมูลไปที่อื่นนอกจาก gateway (ไม่มี telemetry, ไม่มี CDN, ไม่มี analytics)
 - ห้ามเก็บ key เป็นไฟล์หรือ log และห้ามรับ key ทาง argument
 - ห้ามอนุมัติ external action เอง แม้ใน Routine
-- ห้ามใช้ MCP ในรอบนี้
+- MCP: อนุญาตแบบ stdio ในเครื่อง (หน้า Connect › ปลั๊กอิน) · HTTP ระยะไกลปิดเป็นค่าเริ่มต้น เปิดได้เมื่อใส่โดเมนใน allowlist พร้อมคำเตือน
 - ห้ามแตะ session หรือ cookie ของแอปอื่น (CaseAsk, Chrome ส่วนตัวของผู้ใช้)
 
 เมื่อจบทุก milestone ให้สรุปสิ่งที่ทำ สิ่งที่ยังไม่สมบูรณ์ และ `DECISIONS.md`

@@ -192,9 +192,16 @@ pub fn open(path: &Path) -> AppResult<Connection> {
 /// Schema + clean-up of what the last session left behind.
 pub fn init(conn: &Connection) -> AppResult<()> {
     conn.execute_batch(SCHEMA)?;
+    crate::memory::ensure_schema(conn)?;
+    crate::queue::ensure_schema(conn)?;
+    crate::bots::ensure_schema(conn)?;
+    crate::mcp::ensure_schema(conn)?;
     // anything that was waiting when the app last closed can no longer be answered
     conn.execute("UPDATE approvals SET status='expired', decided_at=?1 WHERE status='pending'", [now()])?;
-    conn.execute("UPDATE tasks SET status='interrupted', finished_at=?1 WHERE status IN ('running','waiting','paused','waiting_quota')", [now()])?;
+    conn.execute(
+        "UPDATE tasks SET status='interrupted', finished_at=?1 WHERE status IN ('running','waiting','waiting_user','paused','waiting_quota')",
+        [now()],
+    )?;
     // their checkpoints stay: the chat offers "ทำต่อ"
     crate::checkpoint::mark_interrupted(conn)?;
     Ok(())

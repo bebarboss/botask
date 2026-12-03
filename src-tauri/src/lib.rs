@@ -18,8 +18,12 @@ mod db;
 mod desktop;
 mod llm;
 mod logs;
+mod mcp;
+mod memory;
 mod notify;
+mod queue;
 mod ocr;
+mod rdp;
 mod pdf;
 mod routines;
 mod settings;
@@ -83,6 +87,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         }
         "quit" => {
             agent::stop_all(app);
+            crate::mcp::drop_server_all();
+            crate::rdp::shutdown();
+            crate::browser::shutdown_bot_chrome(app);
             ocr::stop_blocking();
             app.exit(0);
         }
@@ -144,6 +151,9 @@ pub fn run() {
                         st.window_visible.store(false, Ordering::SeqCst);
                     } else {
                         agent::stop_all(app);
+                        crate::mcp::drop_server_all();
+                        crate::rdp::shutdown();
+                        crate::browser::shutdown_bot_chrome(app);
                         ocr::stop_blocking();
                         app.exit(0);
                     }
@@ -179,6 +189,11 @@ pub fn run() {
             bots::delete_bot,
             bots::export_bot,
             bots::import_bot,
+            memory::list_memories,
+            memory::delete_memory,
+            queue::list_bot_queue,
+            queue::cancel_queue_job,
+            queue::reorder_bot_queue,
             chats::list_chats,
             chats::open_bot_chat,
             chats::new_chat,
@@ -199,6 +214,16 @@ pub fn run() {
             approval::list_approvals,
             logs::list_logs,
             tools::list_tools,
+            mcp::mcp_list,
+            mcp::mcp_save,
+            mcp::mcp_delete,
+            mcp::mcp_set_enabled,
+            mcp::mcp_test,
+            mcp::mcp_set_http_allowlist,
+            cmd_browser::hide_bot_chrome,
+            rdp::rdp_list_hosts,
+            rdp::rdp_save_host,
+            rdp::rdp_delete_host,
             snapshots::list_snapshots,
             snapshots::undo_task,
             apps::open_file,
