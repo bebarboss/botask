@@ -1,0 +1,14 @@
+---
+description: BotAsk fork of OpenBot — read SPEC before any change
+alwaysApply: true
+---
+
+- This repo is a fork of CopilotKit/OpenBot being turned into "BotAsk". The plan is in `botask/SPEC.md`. Read it before any task and work one phase at a time, in order.
+- Keep every OpenBot personal-edition feature working. Do not rewrite backend systems.
+- Put the new look in a skin under `app/src/skins/botask/`, colors in `tokens/src/scheme.ts` (then `bun run tokens:generate`), the name in `brand.yaml`. Do not edit `app/src/theme.css` by hand.
+- Before touching `api/`, the database, tokens or UI primitives, read `AGENTS.md`, `docs/api-and-migrations.md` and `docs/design-system.md`.
+- Never bypass or fake the CopilotKit Intelligence license check.
+- Design references are in `botask/design/*.dc.html`. Rebuild them with components from `app/src/components/ui`; do not copy their inline styles.
+- If a change needs a core file outside the skin, tokens, brand.yaml, `.env.example` or `desktop/src-tauri/*.conf.json`, stop and explain why first.
+- Never commit `.env`, API keys, tokens or passwords. The user enters secrets themselves.
+- End each phase with `bun test`, a commit, and a short checklist of which acceptance criteria passed.
