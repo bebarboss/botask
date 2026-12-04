@@ -27,3 +27,13 @@
 :root[data-skin="botask"] body {
   font-family: var(--botask-font);
 }
+
+/*
+ * Chat.dc.html: conversation column ~720px, not the narrower skin default. Computer opens
+ * as an overlay (channel route), so the transcript keeps this width when watching.
+ */
+:root[data-skin="botask"] [data-transcript-column],
+:root[data-skin="botask"] [data-slot="composer-column"] {
+  max-width: 45rem;
+}
+

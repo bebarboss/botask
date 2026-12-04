@@ -41,6 +41,7 @@ import { loadFailure } from "@/lib/load-failure";
 import { EASE_OUT } from "@/lib/motion";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { loadFirstScreen } from "@/lib/route-data";
+import { useSkinId } from "@/skins/store";
 import { taskListQueryOptions } from "@/lib/tasks/queries";
 
 const chatSearchSchema = z.object({
@@ -131,12 +132,16 @@ function RouteComponent() {
   useMarkOpenChannelRead(channelId);
 
   // Whether the Computer has room beside the conversation, or would be a sheet over it.
+  // BotAsk (design Chat.dc.html): keep chat full-width; Bot computer opens as an overlay, not a side pane.
+  const skinId = useSkinId();
+  const chatFullWidth = skinId === "botask";
   const [computerFits, setComputerFits] = useState(false);
+  const computerBeside = computerFits && !chatFullWidth;
   // Over the conversation, a card waiting on the person closes the Computer and keeps it shut.
   useCardsFirst({
     botId: agentId,
     threadId: channel.data?.threadId,
-    covers: !computerFits,
+    covers: !computerBeside,
     watching: isWatching,
     close: () => show(null),
     computers: !noComputers,
@@ -182,9 +187,13 @@ function RouteComponent() {
             ? SCREEN_PANEL_WIDTH
             : undefined
       }
-      onRoomChange={(room) =>
-        setComputerFits(detailFitsBeside(room, SCREEN_PANEL_WIDTH))
-      }
+      onRoomChange={(room) => {
+        if (chatFullWidth) {
+          setComputerFits(false);
+          return;
+        }
+        setComputerFits(detailFitsBeside(room, SCREEN_PANEL_WIDTH));
+      }}
       title={
         isShowingArtifact ? (
           <ArtifactPanelTitle artifactId={artifact} />
@@ -292,7 +301,7 @@ function RouteComponent() {
             <ComputerChatControls
               computerId={agentId}
               noComputers={noComputers}
-              fitsBeside={computerFits}
+              fitsBeside={computerBeside}
               open={isWatching}
               onOpenChange={(open) => show(open ? "watch" : null)}
             />
