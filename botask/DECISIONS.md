@@ -1,0 +1,27 @@
+# BotAsk — decisions (pre-approved)
+
+## เฟส 3.5 — Vision fallback (minimal core)
+
+| Decision | Choice |
+|---|---|
+| Scope | Core hook only where image parts are assembled for the model request; feature-flagged |
+| Default vision model | `gemma3:4b` (already local) |
+| Alternatives in UI | `qwen2.5vl:3b`, `moondream` |
+| Storage | `VISION_FALLBACK_MODEL` at deployment level |
+| Privacy | Never send images off-machine in the fallback path; describe locally then substitute `[Image description: …]` |
+| Flag | `BOTASK_VISION_FALLBACK=1` (off by default until implemented) |
+
+**Stop before coding the request assembler** — propose the exact call site, then implement behind the flag (per SPEC).
+
+## เฟส 6 — RDP / Windows computer (minimal core)
+
+| Decision | Choice |
+|---|---|
+| Scope | Settings UI + connect flow to add a Windows RDP target; reuse OpenBot computer isolation where possible |
+| Design | `design/` RDP pop-up + “Add a Windows computer” screens |
+| No | Full RDP protocol reimplementation in-app if an existing computer path can attach |
+| Flag | `BOTASK_RDP=1` |
+
+## เฟส 1 / 3 — Local Ollama on ~8 GB RAM
+
+Personal Assistant’s system prompt alone is ~67k+ tokens. This machine cannot hold that context in Ollama without OOM. **Acceptance chat stays blocked until a cloud key or more RAM.** Config for Ollama remains the default for when hardware allows (`botask-qwen` / `qwen3:*` with tools).
