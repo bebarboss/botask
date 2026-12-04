@@ -39,7 +39,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// Tauri's bundle identifier for OpenBot Desktop (`tauri.conf.json` `identifier`).
-const APP_IDENTIFIER: &str = "ai.copilotkit.openbot.desktop";
+const APP_IDENTIFIER: &str = "app.botask.desktop";
 
 /// The largest message either way. Chrome refuses a host message over 1 MB, and the extension sends
 /// only a few bytes, so a longer length prefix is a broken or hostile pipe.
@@ -214,7 +214,7 @@ pub fn write_message(output: &mut impl Write, value: &Value) -> io::Result<()> {
     output.flush()
 }
 
-/// Tauri 2's app_config_dir for ai.copilotkit.openbot.desktop, derived without an AppHandle:
+/// Tauri 2's app_config_dir for app.botask.desktop, derived without an AppHandle:
 /// macOS ~/Library/Application Support/<id>, Linux $XDG_CONFIG_HOME/<id> or ~/.config/<id>, Windows %APPDATA%\<id>.
 ///
 /// Tauri joins its identifier to the `dirs` crate's `config_dir`, which on Linux takes
@@ -523,7 +523,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     const ID: &str = "icpcnhgjghecmklnjbccdgdicklblcgd";
-    const DESKTOP: &str = "ai.copilotkit.openbot.desktop";
+    const DESKTOP: &str = "app.botask.desktop";
 
     fn args(list: &[&str]) -> Vec<OsString> {
         list.iter().map(OsString::from).collect()

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "OpenBot",
+  "productName": "BotAsk",
   "version": "../../package.json",
-  "identifier": "ai.copilotkit.openbot.desktop",
+  "identifier": "app.botask.desktop",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:3020",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "OpenBot",
+        "title": "BotAsk",
         "width": 1000,
         "height": 800,
         "minWidth": 720,
@@ -27,7 +27,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'sha256-BhsZhiXS5IsSYtGRiQ6sJ1xGtkYCWhV/ddGR9OQz2YI='; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; frame-src https://calendly.com; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'sha256-BhsZhiXS5IsSYtGRiQ6sJ1xGtkYCWhV/ddGR9OQz2YI=' https://fonts.googleapis.com; img-src 'self' data: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' ipc: http://ipc.localhost https://fonts.googleapis.com https://fonts.gstatic.com; frame-src https://calendly.com; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'"
     }
   },
   "bundle": {
@@ -72,16 +72,16 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "publisher": "CopilotKit",
-    "copyright": "OpenBot by CopilotKit",
+    "publisher": "BotAsk",
+    "copyright": "BotAsk (fork of OpenBot)",
     "category": "DeveloperTool",
-    "shortDescription": "Run OpenBot on your own machine",
-    "longDescription": "OpenBot Desktop installs the container engine, raises the stack, and keeps it running."
+    "shortDescription": "Run BotAsk on your own machine",
+    "longDescription": "BotAsk Desktop installs the container engine, raises the stack, and keeps it running."
   },
   "plugins": {
     "deep-link": {
       "desktop": {
-        "schemes": ["openbot"]
+        "schemes": ["botask", "openbot"]
       }
     }
   }

@@ -144,7 +144,7 @@ mod tests {
     /// fresh read finds it. No record, or one this app did not write, is Actual Size.
     #[test]
     fn the_level_is_kept_for_the_next_launch() {
-        let config = crate::test_support::temp_root("zoom").join("ai.copilotkit.openbot.desktop");
+        let config = crate::test_support::temp_root("zoom").join("app.botask.desktop");
         assert_eq!(saved(&config), ACTUAL_SIZE);
 
         assert_eq!(step(&config, Step::In).unwrap(), 1.1);

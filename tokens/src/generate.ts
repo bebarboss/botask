@@ -136,8 +136,8 @@ function webManifest() {
    */
   const manifest = {
     id: "/",
-    name: "OpenBot",
-    short_name: "OpenBot",
+    name: "BotAsk",
+    short_name: "BotAsk",
     start_url: "/",
     scope: "/",
     display: "standalone",

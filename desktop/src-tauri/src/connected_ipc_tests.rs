@@ -2052,7 +2052,7 @@ mod connected_ipc {
             std::env::set_var("XDG_DATA_HOME", home.join(".local/share"));
         }
         let identifier = format!(
-            "ai.copilotkit.openbot.desktop.test-{}",
+            "app.botask.desktop.test-{}",
             std::process::id()
         );
         let shell = Connected::recording_problems(&identifier);

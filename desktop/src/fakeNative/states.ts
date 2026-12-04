@@ -779,7 +779,7 @@ function createStates(where: Where): States {
           appPort: stopped ? null : 3010,
           version: "1.1.0",
           build: "internal",
-          logFolder: "/Users/you/Library/Logs/ai.copilotkit.openbot.desktop",
+          logFolder: "/Users/you/Library/Logs/app.botask.desktop",
         };
       }
       // Usage data as a first run finds it: shared until the person says otherwise.

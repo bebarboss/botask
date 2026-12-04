@@ -14181,7 +14181,7 @@ fn main() {
 
     #[test]
     fn only_another_project_gives_the_app_an_identifier_of_its_own() {
-        const BUILT: &str = "ai.copilotkit.openbot.desktop";
+        const BUILT: &str = "app.botask.desktop";
         for unchanged in [None, Some(""), Some("Not A Name"), Some(DESKTOP_PROJECT)] {
             assert_eq!(side_by_side_named(unchanged), None, "{unchanged:?}");
             assert_eq!(
@@ -14193,7 +14193,7 @@ fn main() {
         assert_eq!(side.as_deref(), Some("openbot-test2"));
         assert_eq!(
             identifier_named(BUILT, side.as_deref()),
-            "ai.copilotkit.openbot.desktop.openbot-test2"
+            "app.botask.desktop.openbot-test2"
         );
     }
 

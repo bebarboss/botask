@@ -5,9 +5,9 @@
 //! nothing for them to send. Now every line also lands in a file in the platform's own place for
 //! application logs (`TargetKind::LogDir`, Tauri's `app_log_dir`):
 //!
-//! - macOS: `~/Library/Logs/ai.copilotkit.openbot.desktop/openbot-desktop.log`
-//! - Windows: `%LOCALAPPDATA%\ai.copilotkit.openbot.desktop\logs\openbot-desktop.log`
-//! - Linux: `$XDG_DATA_HOME/ai.copilotkit.openbot.desktop/logs/openbot-desktop.log`
+//! - macOS: `~/Library/Logs/app.botask.desktop/openbot-desktop.log`
+//! - Windows: `%LOCALAPPDATA%\app.botask.desktop\logs\openbot-desktop.log`
+//! - Linux: `$XDG_DATA_HOME/app.botask.desktop/logs/openbot-desktop.log`
 //!   (`~/.local/share/...` when it is unset)
 //!
 //! The official Tauri log plugin writes it: the `log` macros the shell already reads like its

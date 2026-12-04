@@ -643,7 +643,7 @@ mod tests {
         // Podman's banner names the provider's path; the version is the provider's own line.
         assert_eq!(
             compose_version(
-                ">>>> Executing external compose provider \"/Users/a/Library/Caches/ai.copilotkit.openbot.desktop/openbot-engine/bin/docker-compose\". Please see podman-compose(1) for how to disable this message. <<<<\n5.5.1\n"
+                ">>>> Executing external compose provider \"/Users/a/Library/Caches/app.botask.desktop/openbot-engine/bin/docker-compose\". Please see podman-compose(1) for how to disable this message. <<<<\n5.5.1\n"
             ),
             Some(Version::new(5, 5, 1))
         );

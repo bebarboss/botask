@@ -433,7 +433,7 @@ test("below the security floor, nothing is offered to start and the window says 
 });
 
 test("Open log folder asks the desktop app to open its own log folder", async () => {
-  const logFolder = "/Users/someone/Library/Logs/ai.copilotkit.openbot.desktop";
+  const logFolder = "/Users/someone/Library/Logs/app.botask.desktop";
   invokeHandler = answers({ desktop_status: { ...running, logFolder } });
   const view = render(<StatusWindow readEveryMs={60_000} />);
   await userEvent.click(
@@ -579,7 +579,7 @@ test("every label and value on the Status window is in plain words, and the tech
       },
     ],
     build: "Built 2026-11-09 18:30 UTC from 795f619 on main",
-    logFolder: "/Users/someone/Library/Logs/ai.copilotkit.openbot.desktop",
+    logFolder: "/Users/someone/Library/Logs/app.botask.desktop",
   };
   const allStopped = {
     ...onAMac,

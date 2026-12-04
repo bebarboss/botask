@@ -1,40 +1,26 @@
-# BotAsk Progress
+﻿# BotAsk Progress
 
-อัปเดตล่าสุด: 2026-12-04 — เฟส 4 skin BotAsk (scheme + DEFAULT_SKIN)
+อัปเดตล่าสุด: 2026-12-04 — เฟส 5 Tauri brand (รอ build .exe)
 
 ## สถานะรวม
 
 | เฟส | สถานะ |
 |---|---|
-| 0 | ผ่าน (commit `fc065bc92`) |
-| 1 | Home + baseline ผ่าน; **แชทค้าง** (RAM ~8GB / prompt ~67k+ tokens) |
-| 2 | ผ่าน (commit `61597f84f`) |
-| 3 | config + brand ผ่าน (commit `14d4dc218`); แชท Ollama ยังติด RAM |
-| 3.5 | DECISIONS บันทึกแล้ว — โค้ดรอเสนอจุดแก้ |
-| 4 | skin `botask` + scheme jade + DEFAULT_SKIN — รอ commit; หน้าจอ design เต็มชุดยังค้างบางส่วน |
-| 5–6 | ยังไม่เริ่ม |
+| 0 | ผ่าน (c065bc92) |
+| 1 | Home + baseline; แชทค้าง RAM |
+| 2 | ผ่าน (61597f84f) |
+| 3 | ผ่าน (14d4dc218) |
+| 3.5 | DECISIONS บันทึกแล้ว |
+| 4 | ผ่าน (32b93eab3) — skin/scheme; หน้าจอ design เต็มชุดยังค้างบางส่วน |
+| 5 | brand/identifier/icons ทำแล้ว — build NSIS .exe ยังไม่รันในเครื่องนี้ |
+| 6 | ยังไม่เริ่ม |
 
-## ที่อยู่โปรเจกต์
+## เฟส 5
 
-| บทบาท | path |
-|---|---|
-| Workspace หลัก | `e:\botask V2` |
-| `.git` / `node_modules` (junction) | `C:\Users\blueb\Documents\botask\…` |
-| WSL Docker/API | `/home/botask/botask` |
-
----
-
-## เฟส 4 — สิ่งที่ทำแล้ว
-
-- `SKIN_IDS` รวม `botask`; `DEFAULT_SKIN = botask`
-- `brand.yaml` → `productName: BotAsk` (generate-app-config)
-- `tokens/src/scheme.ts` สีตาม SPEC 4.2 (jade `#0F766E`, surfaces, warning/destructive/success)
-- `bun run tokens:generate` เขียน theme / desktop / mobile / artifacts
-- skin CSS ใส่ฟอนต์ Inter + IBM Plex Sans Thai (Google Fonts ใน `app/index.html`)
-- store: เคลียร์ `data-skin` เฉพาะ id `openbot` เพื่อให้เลือก OpenBot กลับได้
-- เทสต์: `skins` + `contrast` + `chart` + `generated` = 99 pass
-
-### ค้าง (หน้าจอตาม design/)
-
-- Frame / Chat เต็มจอ / ChatPopup / ChatFiles / HomeNoModel ตาม `.dc.html` ยังใช้เลย์เอาต์ OpenBot เป็นฐาน
-- ไม่มี Rooms บน Home: OpenBot sidebar เดิมไม่มีรายการ Rooms แยกอยู่แล้ว
+- productName / title → BotAsk
+- identifier → pp.botask.desktop
+- publisher/copyright → BotAsk
+- deep link schemes: otask, openbot
+- icons: jade + B (placeholder)
+- updater endpoints (เฟส 2): bebarboss/OpenBot GitHub Releases
+- installer-publisher tests: 9 pass

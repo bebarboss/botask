@@ -1166,7 +1166,7 @@ mod tests {
             engine: Some(full_engine()),
             desktop_log: Some((
                 PathBuf::from(
-                    "/Users/dana/Library/Logs/ai.copilotkit.openbot.desktop/openbot-desktop.log",
+                    "/Users/dana/Library/Logs/app.botask.desktop/openbot-desktop.log",
                 ),
                 "2026-11-08T10:15:40.003Z ERROR [local setup] failed after 88.1s: exit 1\n".into(),
             )),
@@ -1190,7 +1190,7 @@ mod tests {
             "## What failed\n\nThe backend could not start.\nexit 1\n",
             "## Container engine\n\ndocker 28.5.1\nMeasured: 8 CPUs",
             "$ docker system df\nTYPE",
-            "~/Library/Logs/ai.copilotkit.openbot.desktop/openbot-desktop.log",
+            "~/Library/Logs/app.botask.desktop/openbot-desktop.log",
             "[local setup] failed after 88.1s: exit 1",
             "~/.copilotkit/cli.log",
             r#"{"email":"[email]","organizationId":"[id]"}"#,
