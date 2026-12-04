@@ -1363,12 +1363,12 @@ this page fetches none.
 const END_PAGE_STYLE: &str = r#"
 :root {
   /* tokens/src/scheme.ts, light: background foreground card muted-foreground border sidebar (bun run tokens:generate) */
-  --background: oklch(0.983 0.003 247.9);
-  --foreground: oklch(0.108 0.042 264.7);
+  --background: oklch(0.981 0.004 121.6);
+  --foreground: oklch(0.207 0.006 236.9);
   --card: oklch(1 0 0);
-  --muted-foreground: oklch(0.506 0.045 257.4);
-  --border: oklch(0.108 0.042 264.7 / 10%);
-  --sidebar: oklch(0.948 0.01 251.8);
+  --muted-foreground: oklch(0.492 0.011 171.4);
+  --border: oklch(0.207 0.006 236.9 / 10%);
+  --sidebar: oklch(0.939 0.007 132.4);
   /* end of tokens/src/scheme.ts */
   --shadow: 0 1px 2px oklch(0.108 0.042 264.7 / 4%), 0 24px 64px -16px oklch(0.45 0.12 276 / 22%);
   --glow: oklch(0.82 0.08 285 / 55%);
@@ -1378,12 +1378,12 @@ const END_PAGE_STYLE: &str = r#"
 @media (prefers-color-scheme: dark) {
   :root {
     /* tokens/src/scheme.ts, dark: background foreground card muted-foreground border sidebar (bun run tokens:generate) */
-    --background: oklch(0.182 0.017 252);
-    --foreground: oklch(0.956 0.004 252);
-    --card: oklch(0.212 0.017 252);
-    --muted-foreground: oklch(0.69 0.016 252);
-    --border: oklch(0.956 0.004 252 / 12%);
-    --sidebar: oklch(0.156 0.017 252);
+    --background: oklch(0.244 0.009 234.1);
+    --foreground: oklch(0.969 0.004 121.6);
+    --card: oklch(0.28 0.01 234);
+    --muted-foreground: oklch(0.72 0.015 170);
+    --border: oklch(0.969 0.004 121.6 / 12%);
+    --sidebar: oklch(0.207 0.006 236.9);
     /* end of tokens/src/scheme.ts */
     --shadow: 0 1px 2px oklch(0 0 0 / 30%), 0 24px 64px -16px oklch(0 0 0 / 60%);
     --glow: oklch(0.45 0.12 280 / 28%);

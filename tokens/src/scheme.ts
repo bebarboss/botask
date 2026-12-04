@@ -12,6 +12,8 @@
  * A color is never renamed or removed. A customer's theme (brand.yaml's `skin.stylesheet`) sets
  * these names, and a theme that sets one the scheme no longer has would quietly stop working. Change
  * a value; add a color; never take a name away.
+ *
+ * BotAsk fork: light surfaces and jade accent from SPEC phase 4.2 / `botask/design/`.
  */
 
 /** What each color is for. A color that doesn't mean one of these is no color. */
@@ -58,102 +60,94 @@ export type Token = keyof typeof MEANING;
 export type Palette = Record<Token, string>;
 
 /*
- * Three surfaces, darkest to lightest, the way Linear draws them: the frame (the sidebar's tint,
- * which the window edge shares), the panel the page sits in, and the white cards on it. Every gray
- * is Tailwind's slate at the gray's own lightness. CopilotKit's lavender is kept for what it marks:
- * the ring is its periwinkle, and the selected sidebar row is a lilac tint.
+ * BotAsk light: frame #E9ECE7, panel #F8F9F6, cards white, ink #15181A, jade #0F766E.
+ * Borders are foreground at 10%. OKLCH converted from those hexes (tokens contrast tests hold them).
  */
 const light: Palette = {
-  background: "oklch(0.983 0.003 247.9)",
-  foreground: "oklch(0.108 0.042 264.7)",
+  background: "oklch(0.981 0.004 121.6)",
+  foreground: "oklch(0.207 0.006 236.9)",
   card: "oklch(1 0 0)",
-  "card-foreground": "oklch(0.108 0.042 264.7)",
+  "card-foreground": "oklch(0.207 0.006 236.9)",
   popover: "oklch(1 0 0)",
-  "popover-foreground": "oklch(0.108 0.042 264.7)",
-  primary: "oklch(0.108 0.042 264.7)",
+  "popover-foreground": "oklch(0.207 0.006 236.9)",
+  primary: "oklch(0.511 0.086 186.4)",
   "primary-foreground": "oklch(1 0 0)",
-  secondary: "oklch(0.956 0.009 250.2)",
-  "secondary-foreground": "oklch(0.108 0.042 264.7)",
-  muted: "oklch(0.956 0.009 250.2)",
-  "muted-foreground": "oklch(0.506 0.045 257.4)",
-  accent: "oklch(0.956 0.009 250.2)",
-  "accent-foreground": "oklch(0.108 0.042 264.7)",
-  destructive: "oklch(0.46 0.173 22.6)",
-  success: "oklch(0.514 0.1 167.2)",
-  warning: "oklch(0.521 0.143 47.7)",
+  secondary: "oklch(0.948 0.008 132)",
+  "secondary-foreground": "oklch(0.207 0.006 236.9)",
+  muted: "oklch(0.948 0.008 132)",
+  "muted-foreground": "oklch(0.492 0.011 171.4)",
+  accent: "oklch(0.948 0.008 132)",
+  "accent-foreground": "oklch(0.207 0.006 236.9)",
+  destructive: "oklch(0.5 0.182 29.5)",
+  success: "oklch(0.527 0.137 150.1)",
+  warning: "oklch(0.555 0.146 49)",
   /*
    * Every line (`border`, `input`, `sidebar-border`) is the text color at one strength: 10% here,
    * 12% in dark. That is about 1.25:1 against a card in light and 1.38:1 in dark, as light as the
    * lines in ChatGPT, Claude and Grok. A line is never the only cue of a control: a checkbox's or a
    * radio's edge is `muted-foreground` (docs/design-system.md).
    */
-  border: "oklch(0.108 0.042 264.7 / 10%)",
-  input: "oklch(0.108 0.042 264.7 / 10%)",
-  ring: "oklch(0.638 0.167 276.1)",
+  border: "oklch(0.207 0.006 236.9 / 10%)",
+  input: "oklch(0.207 0.006 236.9 / 10%)",
+  ring: "oklch(0.511 0.086 186.4)",
   /*
-   * The chart series are OpenBot's own hues: the brand blue, warning's amber, success's teal,
-   * destructive's rose and the sidebar's violet. Each is clearly colourful and at least 3:1 against
-   * the card in its mode, and the order keeps neighbours apart for protan, deutan and tritan
-   * colour vision (tokens/tests/chart.test.ts holds both).
+   * Chart series stay OpenBot's distinct hues (tokens/tests/chart.test.ts): brand separation for
+   * protan / deutan / tritan, each ≥3:1 on the card. BotAsk only recolors the UI roles above.
    */
   "chart-1": "oklch(0.46 0.2 264)",
   "chart-2": "oklch(0.66 0.146 66)",
   "chart-3": "oklch(0.62 0.122 170)",
   "chart-4": "oklch(0.5 0.2 18)",
   "chart-5": "oklch(0.6 0.2 286)",
-  "empty-pattern-color": "oklch(0.746 0.117 279.9)",
-  sidebar: "oklch(0.948 0.01 251.8)",
-  "sidebar-foreground": "oklch(0.108 0.042 264.7)",
-  "sidebar-primary": "oklch(0.108 0.042 264.7)",
+  "empty-pattern-color": "oklch(0.75 0.04 186)",
+  sidebar: "oklch(0.939 0.007 132.4)",
+  "sidebar-foreground": "oklch(0.207 0.006 236.9)",
+  "sidebar-primary": "oklch(0.511 0.086 186.4)",
   "sidebar-primary-foreground": "oklch(1 0 0)",
-  "sidebar-accent": "oklch(0.832 0.085 281.4 / 30%)",
-  "sidebar-accent-foreground": "oklch(0.108 0.042 264.7)",
-  "sidebar-border": "oklch(0.108 0.042 264.7 / 10%)",
-  "sidebar-ring": "oklch(0.638 0.167 276.1)",
+  "sidebar-accent": "oklch(0.511 0.086 186.4 / 10%)",
+  "sidebar-accent-foreground": "oklch(0.207 0.006 236.9)",
+  "sidebar-border": "oklch(0.207 0.006 236.9 / 10%)",
+  "sidebar-ring": "oklch(0.511 0.086 186.4)",
 };
 
 /*
- * The same three surfaces on a near-black blue-gray ground: the frame darkest, the cards lightest.
- * The grays are slate with its hue moved from 265 to 252 and 40% of its tint: slate's own dark
- * leans indigo, which reads as purple.
- * Secondary and muted fills are lighter than the cards, as shadcn's dark fills are, so a button or
- * badge never reads as a hole.
+ * Dark: near-ink frame and panel, soft paper text, teal primary (#2DD4BF) for actions.
  */
 const dark: Palette = {
-  background: "oklch(0.182 0.017 252)",
-  foreground: "oklch(0.956 0.004 252)",
-  card: "oklch(0.212 0.017 252)",
-  "card-foreground": "oklch(0.956 0.004 252)",
-  popover: "oklch(0.212 0.017 252)",
-  "popover-foreground": "oklch(0.956 0.004 252)",
-  primary: "oklch(0.956 0.004 252)",
-  "primary-foreground": "oklch(0.108 0.017 252)",
-  secondary: "oklch(0.253 0.017 252)",
-  "secondary-foreground": "oklch(0.956 0.004 252)",
-  muted: "oklch(0.253 0.017 252)",
-  "muted-foreground": "oklch(0.69 0.016 252)",
-  accent: "oklch(0.28 0.016 252)",
-  "accent-foreground": "oklch(0.956 0.004 252)",
-  destructive: "oklch(0.792 0.121 16.4)",
-  success: "oklch(0.832 0.13 170.1)",
-  warning: "oklch(0.828 0.189 84.4)",
-  border: "oklch(0.956 0.004 252 / 12%)",
-  input: "oklch(0.956 0.004 252 / 12%)",
-  ring: "oklch(0.713 0.151 277.7)",
+  background: "oklch(0.244 0.009 234.1)",
+  foreground: "oklch(0.969 0.004 121.6)",
+  card: "oklch(0.28 0.01 234)",
+  "card-foreground": "oklch(0.969 0.004 121.6)",
+  popover: "oklch(0.28 0.01 234)",
+  "popover-foreground": "oklch(0.969 0.004 121.6)",
+  primary: "oklch(0.785 0.133 181.9)",
+  "primary-foreground": "oklch(0.207 0.006 236.9)",
+  secondary: "oklch(0.32 0.01 234)",
+  "secondary-foreground": "oklch(0.969 0.004 121.6)",
+  muted: "oklch(0.32 0.01 234)",
+  "muted-foreground": "oklch(0.72 0.015 170)",
+  accent: "oklch(0.34 0.012 234)",
+  "accent-foreground": "oklch(0.969 0.004 121.6)",
+  destructive: "oklch(0.72 0.16 25)",
+  success: "oklch(0.78 0.14 155)",
+  warning: "oklch(0.8 0.14 70)",
+  border: "oklch(0.969 0.004 121.6 / 12%)",
+  input: "oklch(0.969 0.004 121.6 / 12%)",
+  ring: "oklch(0.785 0.133 181.9)",
   "chart-1": "oklch(0.58 0.2 264)",
   "chart-2": "oklch(0.76 0.168 66)",
   "chart-3": "oklch(0.86 0.17 170)",
   "chart-4": "oklch(0.6 0.2 18)",
   "chart-5": "oklch(0.76 0.128 286)",
-  "empty-pattern-color": "oklch(0.832 0.085 281.4)",
-  sidebar: "oklch(0.156 0.017 252)",
-  "sidebar-foreground": "oklch(0.956 0.004 252)",
-  "sidebar-primary": "oklch(0.956 0.004 252)",
-  "sidebar-primary-foreground": "oklch(0.108 0.017 252)",
-  "sidebar-accent": "oklch(0.832 0.085 281.4 / 12%)",
-  "sidebar-accent-foreground": "oklch(0.956 0.004 252)",
-  "sidebar-border": "oklch(0.956 0.004 252 / 12%)",
-  "sidebar-ring": "oklch(0.713 0.151 277.7)",
+  "empty-pattern-color": "oklch(0.45 0.04 186)",
+  sidebar: "oklch(0.207 0.006 236.9)",
+  "sidebar-foreground": "oklch(0.969 0.004 121.6)",
+  "sidebar-primary": "oklch(0.785 0.133 181.9)",
+  "sidebar-primary-foreground": "oklch(0.207 0.006 236.9)",
+  "sidebar-accent": "oklch(0.785 0.133 181.9 / 14%)",
+  "sidebar-accent-foreground": "oklch(0.969 0.004 121.6)",
+  "sidebar-border": "oklch(0.969 0.004 121.6 / 12%)",
+  "sidebar-ring": "oklch(0.785 0.133 181.9)",
 };
 
 export const scheme = { light, dark } as const;

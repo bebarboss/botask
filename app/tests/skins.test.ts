@@ -17,7 +17,8 @@ import { layered, skinColor } from "./skin-colors";
 const read = (path: string) =>
   readFileSync(new URL(path, import.meta.url), "utf8");
 
-const skinned = SKIN_IDS.filter((id) => id !== DEFAULT_SKIN);
+/* Skins that set `data-skin` (everything except bare `openbot`). */
+const skinned = SKIN_IDS.filter((id) => id !== "openbot");
 
 describe("skin frames", () => {
   test("skinDrawsOwnFrame agrees with which skins define a Frame", () => {
@@ -49,8 +50,10 @@ describe("skin preference", () => {
       [SKIN_STORAGE_KEY, "opendots"],
       [SKIN_STORAGE_KEY, DEFAULT_SKIN],
     ]);
-    // The default clears the attribute, so no skin's rules can match OpenBot's own look.
-    expect(roots).toEqual(["opendots", null]);
+    // Only `openbot` clears the attribute; BotAsk's default names itself on `<html>`.
+    expect(roots).toEqual(["opendots", DEFAULT_SKIN === "openbot" ? null : DEFAULT_SKIN]);
+    applySkin("openbot", effects);
+    expect(roots.at(-1)).toBeNull();
   });
 
   test("a skin this build no longer ships is cleared from the document on load", () => {
@@ -59,7 +62,10 @@ describe("skin preference", () => {
 
     expect(reconcileSkin("retired-skin", { setRootSkin })).toBe(DEFAULT_SKIN);
     expect(reconcileSkin("openfuse", { setRootSkin })).toBe("openfuse");
-    expect(roots).toEqual([null, "openfuse"]);
+    expect(roots).toEqual([
+      DEFAULT_SKIN === "openbot" ? null : DEFAULT_SKIN,
+      "openfuse",
+    ]);
   });
 
   test("a skin saved under the id it was renamed from is drawn as its new skin", () => {
@@ -109,7 +115,7 @@ describe("pre-paint skin boot", () => {
 
   test("the boot script paints the skin saved, and a renamed skin under its new id", () => {
     for (const id of skinned) expect(bootWith(id)).toBe(id);
-    expect(bootWith(DEFAULT_SKIN)).toBeUndefined();
+    expect(bootWith("openbot")).toBeUndefined();
     expect(bootWith(null)).toBeUndefined();
     for (const [old, now] of Object.entries(RENAMED_SKIN_IDS)) {
       expect(bootWith(old)).toBe(now);

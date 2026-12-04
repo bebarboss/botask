@@ -42,5 +42,6 @@ export type Skin = {
  * main script. It must agree with which skins define a `Frame`; skins.test.ts checks that.
  */
 export function skinDrawsOwnFrame(id: SkinId): boolean {
-  return id !== "openbot";
+  // openbot + botask keep the stock sidebar frame; other skins ship their own Frame.
+  return id !== "openbot" && id !== "botask";
 }

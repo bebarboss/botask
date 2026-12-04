@@ -12,6 +12,7 @@ export type ProactivePreference = "on" | "off";
  */
 export const SKIN_IDS = [
   "openbot",
+  "botask",
   "openduet",
   "opendots",
   "openfuse",
@@ -19,7 +20,11 @@ export const SKIN_IDS = [
 
 export type SkinId = (typeof SKIN_IDS)[number];
 
-export const DEFAULT_SKIN: SkinId = "openbot";
+/**
+ * BotAsk ships `botask` as the default skin. `openbot` stays selectable (bare scheme look:
+ * `data-skin` is cleared only for id `openbot`, matching `app/index.html` pre-paint).
+ */
+export const DEFAULT_SKIN: SkinId = "botask";
 
 export function isSkinId(value: unknown): value is SkinId {
   return SKIN_IDS.some((id) => id === value);

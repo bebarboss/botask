@@ -20,19 +20,27 @@ export function parseStoredSkin(value: string | null | undefined): SkinId {
   return currentSkinId(value) ?? DEFAULT_SKIN;
 }
 
+/**
+ * `openbot` clears `data-skin` so the bare scheme look applies (same rule as `app/index.html`).
+ * Every other skin, including the BotAsk default, names itself on `<html>`.
+ */
+export function skinRootAttribute(id: SkinId): SkinId | null {
+  return id === "openbot" ? null : id;
+}
+
 type SkinEffects = {
   setStoredValue: (key: string, value: string) => void;
   removeStoredValue: (key: string) => void;
   setRootSkin: (id: SkinId | null) => void;
 };
 
-/** The default skin clears the attribute rather than naming itself, so no skin rule can match it. */
+/** Apply a skin id to storage and the document root. */
 export function applySkin(
   id: SkinId,
   effects: Pick<SkinEffects, "setStoredValue" | "setRootSkin">,
 ) {
   effects.setStoredValue(SKIN_STORAGE_KEY, id);
-  effects.setRootSkin(id === DEFAULT_SKIN ? null : id);
+  effects.setRootSkin(skinRootAttribute(id));
 }
 
 /** Forget the cached skin and draw the default, as a browser nobody has signed in to does. */
@@ -40,7 +48,7 @@ export function clearCachedSkin(
   effects: Pick<SkinEffects, "removeStoredValue" | "setRootSkin">,
 ) {
   effects.removeStoredValue(SKIN_STORAGE_KEY);
-  effects.setRootSkin(null);
+  effects.setRootSkin(skinRootAttribute(DEFAULT_SKIN));
 }
 
 const browserEffects: SkinEffects = {
@@ -76,7 +84,7 @@ export function reconcileSkin(
   effects: Pick<SkinEffects, "setRootSkin">,
 ): SkinId {
   const id = parseStoredSkin(stored);
-  effects.setRootSkin(id === DEFAULT_SKIN ? null : id);
+  effects.setRootSkin(skinRootAttribute(id));
   return id;
 }
 
@@ -128,7 +136,7 @@ export function clearSkin() {
 function onStorage(event: StorageEvent) {
   if (event.key !== SKIN_STORAGE_KEY) return;
   current = parseStoredSkin(event.newValue);
-  browserEffects.setRootSkin(current === DEFAULT_SKIN ? null : current);
+  browserEffects.setRootSkin(skinRootAttribute(current));
   notify();
 }
 

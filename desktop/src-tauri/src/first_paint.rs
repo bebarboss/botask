@@ -65,22 +65,22 @@ pub struct Palette {
 /// Light: the scheme's sidebar, card, border, foreground and muted-foreground, in sRGB.
 pub const LIGHT: Palette = Palette {
     // tokens/src/scheme.ts, light: ground=sidebar card=card border=border ink=foreground soft=muted-foreground (bun run tokens:generate)
-    ground: (0xe9, 0xee, 0xf4),
+    ground: (0xe9, 0xec, 0xe7),
     card: (0xff, 0xff, 0xff),
-    border: (0xe6, 0xe6, 0xe7),
-    ink: (0x01, 0x03, 0x13),
-    soft: (0x55, 0x66, 0x7f),
+    border: (0xe8, 0xe8, 0xe8),
+    ink: (0x15, 0x18, 0x1a),
+    soft: (0x5b, 0x63, 0x60),
     // end of tokens/src/scheme.ts
 };
 
 /// Dark: the same five, in sRGB.
 pub const DARK: Palette = Palette {
     // tokens/src/scheme.ts, dark: ground=sidebar card=card border=border ink=foreground soft=muted-foreground (bun run tokens:generate)
-    ground: (0x07, 0x0d, 0x14),
-    card: (0x13, 0x19, 0x20),
-    border: (0x2d, 0x33, 0x39),
-    ink: (0xee, 0xf1, 0xf3),
-    soft: (0x94, 0x9c, 0xa5),
+    ground: (0x15, 0x18, 0x1a),
+    card: (0x24, 0x2a, 0x2d),
+    border: (0x3d, 0x42, 0x45),
+    ink: (0xf4, 0xf5, 0xf2),
+    soft: (0x9c, 0xa8, 0xa3),
     // end of tokens/src/scheme.ts
 };
 

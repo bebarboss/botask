@@ -1,0 +1,29 @@
+/*
+ * BotAsk skin: wears the scheme (jade / paper from tokens/src/scheme.ts). Own roles are aliases
+ * only — never scheme token names (docs/design-system.md; app/tests/skins.test.ts).
+ *
+ * Type: Inter for Latin, IBM Plex Sans Thai for Thai (SPEC phase 4). Loaded in __root.tsx.
+ */
+:root[data-skin="botask"] {
+  color-scheme: light;
+  --botask-font: Inter, "IBM Plex Sans Thai", ui-sans-serif, system-ui, sans-serif;
+  --botask-accent: var(--primary);
+  --botask-ink: var(--foreground);
+  --botask-muted: var(--muted-foreground);
+  --botask-paper: var(--background);
+  --botask-panel: var(--sidebar);
+}
+
+:root[data-skin="botask"].dark {
+  color-scheme: dark;
+  --botask-font: Inter, "IBM Plex Sans Thai", ui-sans-serif, system-ui, sans-serif;
+  --botask-accent: var(--primary);
+  --botask-ink: var(--foreground);
+  --botask-muted: var(--muted-foreground);
+  --botask-paper: var(--background);
+  --botask-panel: var(--sidebar);
+}
+
+:root[data-skin="botask"] body {
+  font-family: var(--botask-font);
+}
