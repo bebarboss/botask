@@ -82,6 +82,7 @@ import {
   runFailure,
 } from "./errors.ts";
 import { forGemini, modelMessages, STANDING_ROLE_PREFIX } from "./history.ts";
+import { applyVisionFallback } from "./vision-fallback.ts";
 import {
   chatModel,
   type Env,
@@ -713,7 +714,10 @@ export async function runAgent(
       progressUpdates: showsProgressUpdates(model),
       reminder: reminderForm(model),
     };
-    const thread = modelMessages(input.messages ?? [], input.context ?? []);
+    const thread = await applyVisionFallback(
+      modelMessages(input.messages ?? [], input.context ?? []),
+      env,
+    );
     const final = await graph.invoke(
       { messages: thread },
       {

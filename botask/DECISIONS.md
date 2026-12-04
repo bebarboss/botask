@@ -11,7 +11,10 @@
 | Privacy | Never send images off-machine in the fallback path; describe locally then substitute `[Image description: …]` |
 | Flag | `BOTASK_VISION_FALLBACK=1` (off by default until implemented) |
 
-**Stop before coding the request assembler** — propose the exact call site, then implement behind the flag (per SPEC).
+**Call site (approved / implemented behind flag):**
+1. Primary hook: `agent-langgraph-ts/src/run.ts` after `modelMessages(...)`, via `applyVisionFallback` in `vision-fallback.ts` — replaces HumanMessage `image_url` parts before `graph.invoke`.
+2. Assembler that builds those parts: `agent-langgraph-ts/src/history.ts` `userContent`.
+3. Note: built-in Personal Assistant runs in the closed server image; this hook covers LangGraph TS harness bots in this checkout. Mirror into a rebuilt server image (or `shared/user-content.ts` consumers) when that source is available.
 
 ## เฟส 6 — RDP / Windows computer (minimal core)
 
