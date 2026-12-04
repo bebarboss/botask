@@ -38,6 +38,7 @@ import {
   advanceOnboardingMutationOptions,
   completeOnboardingMutationOptions,
 } from "@/lib/onboarding/mutations";
+import { showOpenBotForBusinessUi } from "@/lib/botask";
 import { BUSINESS_URL } from "@/lib/openbot-for-business";
 import { setupChecklistQueryOptions } from "@/lib/setup/queries";
 import { queryClient } from "@/query-client";
@@ -328,7 +329,9 @@ function OnboardingSteps() {
     : [
         "welcome",
         ...(aiNeeded ? (["ai"] as const) : []),
-        ...(capabilities?.localEvaluation ? (["selfhost"] as const) : []),
+        ...(capabilities?.localEvaluation && showOpenBotForBusinessUi()
+          ? (["selfhost"] as const)
+          : []),
         ...(nameKnown ? [] : (["name"] as const)),
       ];
 

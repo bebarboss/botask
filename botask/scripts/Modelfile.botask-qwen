@@ -1,0 +1,4 @@
+FROM qwen3:4b-instruct
+# 32k fits local RAM; skill narrowing should keep requests well under this.
+PARAMETER num_ctx 32768
+PARAMETER temperature 0.4

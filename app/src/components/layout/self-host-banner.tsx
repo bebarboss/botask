@@ -2,6 +2,7 @@ import { IconX } from "@/components/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { openTeamFeatures } from "@/components/edition/team-features-dialog";
 import { Button } from "@/components/ui/button";
+import { showOpenBotForBusinessUi } from "@/lib/botask";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
   dismissSelfHostBannerMutationOptions,
@@ -23,6 +24,7 @@ export function SelfHostBanner() {
     dismissSelfHostBannerMutationOptions(queryClient, userId),
   );
 
+  if (!showOpenBotForBusinessUi()) return null;
   if (!capabilities?.selfHostBanner) return null;
   if (!preferences || preferences.selfHostBannerDismissed) return null;
 

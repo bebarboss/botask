@@ -10,6 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { showOpenBotForBusinessUi } from "@/lib/botask";
 import {
   deploymentCapabilitiesQueryOptions,
   offersMemory,
@@ -174,6 +175,8 @@ export function navigationFor(
       item.kind === "dialog" || !item.adminOnly || isOrganizationAdmin(role),
   );
   if (edition !== "personal" && !cloud) return offered;
+  // BotAsk: keep the personal edition layout but omit OpenBot for Business (SPEC phase 2).
+  if (!showOpenBotForBusinessUi()) return offered;
   const settings = offered.findIndex((item) => item.id === "settings");
   return [
     ...offered.slice(0, settings),

@@ -41,6 +41,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { showCopilotKitAccountUi } from "@/lib/botask";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
@@ -225,16 +226,22 @@ export function ManagementPage() {
       ) : notEntitled ? (
         // No Connect: it would fail the same way until the licence includes managed updates.
         <PageEmpty icon={IconLock} title="Not in your licence">
-          {NOT_ENTITLED} To add them, get in touch at{" "}
-          <a
-            className="underline underline-offset-2"
-            href={CONTACT_URL}
-            rel="noreferrer"
-            target="_blank"
-          >
-            copilotkit.ai/contact-us
-          </a>
-          .
+          {NOT_ENTITLED}
+          {showCopilotKitAccountUi() ? (
+            <>
+              {" "}
+              To add them, get in touch at{" "}
+              <a
+                className="underline underline-offset-2"
+                href={CONTACT_URL}
+                rel="noreferrer"
+                target="_blank"
+              >
+                copilotkit.ai/contact-us
+              </a>
+              .
+            </>
+          ) : null}
         </PageEmpty>
       ) : (
         <PageEmpty

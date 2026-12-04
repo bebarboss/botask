@@ -18,6 +18,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { hostedSignInAddress } from "@/lib/auth/hosted";
+import { showOpenBotForBusinessUi } from "@/lib/botask";
 import {
   inDesktopCookieMode,
   signInWithBrowser,
@@ -177,31 +178,34 @@ export function CloudSignIn({
        * The whole row opens the dialog. The element given to `render` has no children of its own.
        * Its border, fill and hover are the outline button's, as the sign-in screen's other choices
        * are drawn: an outline row is borderless in dark mode by itself.
+       * BotAsk hides this marketing entry (SPEC phase 2).
        */}
-      <Item
-        className="bg-background text-left hover:bg-muted"
-        render={
-          <button onClick={() => openTeamFeatures("sign_in")} type="button" />
-        }
-        size="sm"
-        variant="outline"
-      >
-        <ItemMedia variant="icon">
-          <IconBuilding />
-        </ItemMedia>
-        <ItemContent>
-          <ItemTitle>
-            <span>
-              OpenBot for Business
-              <Trademark />
-            </span>
-          </ItemTitle>
-          <ItemDescription>{BUSINESS_SUMMARY}</ItemDescription>
-        </ItemContent>
-        <ItemActions>
-          <IconChevronRight className="size-4 text-muted-foreground" />
-        </ItemActions>
-      </Item>
+      {showOpenBotForBusinessUi() ? (
+        <Item
+          className="bg-background text-left hover:bg-muted"
+          render={
+            <button onClick={() => openTeamFeatures("sign_in")} type="button" />
+          }
+          size="sm"
+          variant="outline"
+        >
+          <ItemMedia variant="icon">
+            <IconBuilding />
+          </ItemMedia>
+          <ItemContent>
+            <ItemTitle>
+              <span>
+                OpenBot for Business
+                <Trademark />
+              </span>
+            </ItemTitle>
+            <ItemDescription>{BUSINESS_SUMMARY}</ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <IconChevronRight className="size-4 text-muted-foreground" />
+          </ItemActions>
+        </Item>
+      ) : null}
       {goingElsewhere ? (
         <GoToCompanyOpenBot />
       ) : (

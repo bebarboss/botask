@@ -103,7 +103,7 @@ pub struct Announced {
 }
 
 /// Where `repository` publishes the list for `version`. `deployment::get` asks
-/// downloads.copilotkit.ai's copy first, and GitHub when that fails.
+/// GitHub Releases for this fork first (BotAsk / bebarboss/OpenBot).
 pub fn list_url(repository: &str, version: &Version) -> String {
     format!("https://github.com/{repository}/releases/download/v{version}/{LIST}")
 }
@@ -693,10 +693,10 @@ mod tests {
             list_url("CopilotKit/OpenBot", &v("1.0.1")),
             "https://github.com/CopilotKit/OpenBot/releases/download/v1.0.1/desktop-images.json"
         );
-        // downloads.copilotkit.ai's copy is asked first.
+        // This fork's GitHub Releases asset is asked first.
         assert_eq!(
             crate::deployment::mirrored(&list_url("CopilotKit/OpenBot", &v("1.0.1"))).as_deref(),
-            Some("https://downloads.copilotkit.ai/releases/v1.0.1/desktop-images.json")
+            Some("https://github.com/bebarboss/OpenBot/releases/download/v1.0.1/desktop-images.json")
         );
     }
 

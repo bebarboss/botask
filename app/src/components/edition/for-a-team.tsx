@@ -8,6 +8,7 @@ import { openTeamFeatures } from "@/components/edition/team-features-dialog";
 import { PageEmpty } from "@/components/layout/page-parts";
 import { PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
+import { showOpenBotForBusinessUi } from "@/lib/botask";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 
 /** The sentence an Admin setting that needs a team shows in the personal edition. */
@@ -30,17 +31,19 @@ export function ForATeam({ children }: { children?: ReactNode }) {
   return (
     <PageEmpty
       action={
-        <Button
-          onClick={() => openTeamFeatures("admin")}
-          size="sm"
-          variant="outline"
-        >
-          <OpenBotLogo />
-          <span>
-            Meet OpenBot for Business
-            <Trademark />
-          </span>
-        </Button>
+        showOpenBotForBusinessUi() ? (
+          <Button
+            onClick={() => openTeamFeatures("admin")}
+            size="sm"
+            variant="outline"
+          >
+            <OpenBotLogo />
+            <span>
+              Meet OpenBot for Business
+              <Trademark />
+            </span>
+          </Button>
+        ) : undefined
       }
       icon={IconUsersGroup}
       title="For a team"

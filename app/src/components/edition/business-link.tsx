@@ -5,6 +5,7 @@ import { Trademark } from "@/components/edition/brand-name";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import { openTeamFeatures } from "@/components/edition/team-features-dialog";
 import { Button } from "@/components/ui/button";
+import { showOpenBotForBusinessUi } from "@/lib/botask";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 
 /**
@@ -37,6 +38,7 @@ export function BusinessLink() {
   const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
   const [dismissed, setDismissed] = useState(readDismissed);
 
+  if (!showOpenBotForBusinessUi()) return null;
   if (capabilities?.edition !== "personal" || dismissed) return null;
 
   return (
