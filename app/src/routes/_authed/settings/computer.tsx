@@ -2,12 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { PageShell } from "@/components/layout/page-shell";
 import { ComputersPage } from "@/components/manage/computers-page";
+import { BotaskRdpSection } from "@/components/settings/botask-rdp-section";
 import { BrowserSections } from "@/components/settings/browsers/browser-sections";
 import {
   ConnectInsteadSection,
   ConnectionSections,
 } from "@/components/settings/connection-sections";
 import { ThisComputerSections } from "@/components/settings/this-computer-sections";
+import { isBotaskRdpEnabled } from "@/lib/botask";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { desktopConnectionQueryOptions } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
@@ -69,6 +71,7 @@ function ComputerPage() {
       title="Computer"
     >
       {personal ? <ComputersPage embedded /> : null}
+      {isBotaskRdpEnabled() ? <BotaskRdpSection /> : null}
       {!desktop || !connection ? null : connection.mode === "connected" ? (
         <ConnectionSections address={connection.address} />
       ) : (

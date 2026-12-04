@@ -17,3 +17,21 @@ export function showOpenBotForBusinessUi(): boolean {
 export function showCopilotKitAccountUi(): boolean {
   return !IS_BOTASK;
 }
+
+/**
+ * Phase 6 RDP / Windows-over-Remote-Desktop UI. Off until `BOTASK_RDP=1` (or
+ * `VITE_BOTASK_RDP=1` for the web app). Credentials stay in Vault; this flag only
+ * shows the Settings form and session shell — the `rdp-bridge` MCP is separate.
+ */
+export function isBotaskRdpEnabled(): boolean {
+  if (!IS_BOTASK) return false;
+  if (typeof process !== "undefined" && process.env?.BOTASK_RDP === "1") {
+    return true;
+  }
+  try {
+    // Vite inlines import.meta.env.VITE_* at build time.
+    return import.meta.env?.VITE_BOTASK_RDP === "1";
+  } catch {
+    return false;
+  }
+}

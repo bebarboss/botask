@@ -1,6 +1,6 @@
 ﻿# BotAsk Progress
 
-อัปเดตล่าสุด: 2026-12-04 — เฟส 5 Tauri brand (รอ build .exe)
+อัปเดตล่าสุด: 2026-12-04 — เฟส 6 RDP UI หลัง flag (ยังไม่มี rdp-bridge)
 
 ## สถานะรวม
 
@@ -10,17 +10,14 @@
 | 1 | Home + baseline; แชทค้าง RAM |
 | 2 | ผ่าน (61597f84f) |
 | 3 | ผ่าน (14d4dc218) |
-| 3.5 | DECISIONS บันทึกแล้ว |
-| 4 | ผ่าน (32b93eab3) — skin/scheme; หน้าจอ design เต็มชุดยังค้างบางส่วน |
-| 5 | brand/identifier/icons ทำแล้ว — build NSIS .exe ยังไม่รันในเครื่องนี้ |
-| 6 | ยังไม่เริ่ม |
+| 3.5 | DECISIONS — โค้ด vision ยังไม่เริ่ม |
+| 4 | ผ่าน (32b93eab3) |
+| 5 | ผ่าน (427dbbbbb) — brand; build .exe ยังไม่รัน |
+| 6 | Settings RDP หลัง BOTASK_RDP=1 — รอ commit; ไม่มี rdp-bridge ยัง |
 
-## เฟส 5
+## เฟส 6
 
-- productName / title → BotAsk
-- identifier → pp.botask.desktop
-- publisher/copyright → BotAsk
-- deep link schemes: otask, openbot
-- icons: jade + B (placeholder)
-- updater endpoints (เฟส 2): bebarboss/OpenBot GitHub Releases
-- installer-publisher tests: 9 pass
+- Flag: BOTASK_RDP + VITE_BOTASK_RDP (default 0)
+- UI: Settings → Computer → Windows computers (RDP)
+- รหัสผ่าน: ชื่อ Vault secret เท่านั้น
+- ค้าง: container dp-bridge + Guacamole session pop-up

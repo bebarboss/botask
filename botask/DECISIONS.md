@@ -20,7 +20,11 @@
 | Scope | Settings UI + connect flow to add a Windows RDP target; reuse OpenBot computer isolation where possible |
 | Design | `design/` RDP pop-up + “Add a Windows computer” screens |
 | No | Full RDP protocol reimplementation in-app if an existing computer path can attach |
-| Flag | `BOTASK_RDP=1` |
+| Flag | `BOTASK_RDP=1` (+ `VITE_BOTASK_RDP=1` for the web UI) |
+| Password storage | **Vault only** — Settings stores host/user + Vault secret *name*; never the password in localStorage or a new API |
+| Session UI | RdpSession pop-up deferred until `rdp-bridge` MCP exists; form is ready behind the flag |
+
+**Shipped:** flag-gated Settings section (`BotaskRdpSection`). **Not shipped yet:** `rdp-bridge` Guacamole/FreeRDP container + MCP tools.
 
 ## เฟส 1 / 3 — Local Ollama on ~8 GB RAM
 
