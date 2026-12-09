@@ -214,6 +214,7 @@ export function ProviderPicker({
   onChoose,
   onInstallRequired,
   onBack,
+  onSkip,
   returning = false,
   busy: starting = false,
   status,
@@ -238,6 +239,10 @@ export function ProviderPicker({
   onInstallRequired?: (problem: Problem, choice: ModelChoice) => void;
   /** Without it there is no Back, as while local Intelligence sets up behind this screen. */
   onBack?: () => void;
+  /**
+   * BotAsk: Skip for now → start without a model choice (HomeNoModel). When absent, no skip link.
+   */
+  onSkip?: () => void;
   returning?: boolean;
   busy?: boolean;
   /** One line about work running behind this screen. */
@@ -1124,24 +1129,43 @@ export function ProviderPicker({
 
         {/* Actions stay outside the scrolling catalogue and authentication body. */}
         <div className="setup-footer step-footer">
-          <div className="row">
-            {onBack && (
+          <div className="row" style={{ justifyContent: "space-between", width: "100%" }}>
+            {onSkip ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <button
+                  type="button"
+                  className="quiet"
+                  disabled={starting}
+                  onClick={onSkip}
+                >
+                  Skip for now
+                </button>
+                <span style={{ fontSize: 12, opacity: 0.7 }}>
+                  Look around first. Bots start once you pick a model in Settings.
+                </span>
+              </div>
+            ) : (
+              <span />
+            )}
+            <div className="row">
+              {onBack && (
+                <button
+                  type="button"
+                  className="quiet"
+                  onClick={onBack}
+                  disabled={starting}
+                >
+                  Back
+                </button>
+              )}
               <button
                 type="button"
-                className="quiet"
-                onClick={onBack}
-                disabled={starting}
+                disabled={starting || !row || !login || !ready}
+                onClick={continueWithChoice}
               >
-                Back
+                Continue
               </button>
-            )}
-            <button
-              type="button"
-              disabled={starting || !row || !login || !ready}
-              onClick={continueWithChoice}
-            >
-              Continue
-            </button>
+            </div>
           </div>
           {/* Under the form, never above it: what runs behind this step comes and goes while the
           person types here, and nothing above the fields may move. See `BehindSlot`. */}

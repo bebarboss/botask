@@ -47,7 +47,12 @@ import {
   useState,
 } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
-import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
+import {
+  AddModelKeyLink,
+  NO_AI_CONNECTION,
+  NO_AI_CONNECTION_SHOWN,
+} from "@/components/channels/add-model-key-link";
+import { brandUserText } from "@/lib/botask";
 import {
   ArgumentsArrivingContext,
   TurnInFlightContext,
@@ -579,7 +584,9 @@ function Stopped({
           className="line-clamp-none text-foreground text-sm"
           role="alert"
         >
-          {failureSaid(reason)}
+          {reason.message === NO_AI_CONNECTION
+            ? NO_AI_CONNECTION_SHOWN
+            : brandUserText(failureSaid(reason))}
         </ItemDescription>
       </ItemContent>
       {/*

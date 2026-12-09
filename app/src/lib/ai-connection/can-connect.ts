@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { IS_BOTASK } from "@/lib/botask";
 import { desktopShell } from "@/lib/desktop/shell";
 import { queryClient } from "@/query-client";
 import {
@@ -31,6 +32,8 @@ export function useCanConnectProviders(enabled = true): boolean {
   return (
     personal.data?.available === true ||
     connection.data?.editable === true ||
-    desktopShell() !== null
+    desktopShell() !== null ||
+    // BotAsk light: env-fixed Claude still needs the providers page visible.
+    (IS_BOTASK && Boolean(connection.data?.provider))
   );
 }

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { botaskSkipsVirtualComputer, PRODUCT_NAME } from "./botask";
 import { CheckForUpdates } from "./CheckForUpdates";
 import { cloudEnabled } from "./CloudSignIn";
 import { CopilotKitAccount } from "./CopilotKitAccount";
@@ -132,7 +133,7 @@ function comeForward(why: string) {
  */
 /** The restart screen's words when setup found that only a Windows restart lets it carry on. */
 const SETUP_NEEDS_RESTART =
-  "Windows needs to restart to finish setting up the software OpenBot runs on. OpenBot opens again after you sign back in.";
+  `Windows needs to restart to finish setting up the software ${PRODUCT_NAME} runs on. ${PRODUCT_NAME} opens again after you sign back in.`;
 
 /** What the window says while Windows's own servicing holds the Windows check. */
 const WINDOWS_BUSY =
@@ -188,7 +189,7 @@ function hostOf(address: string): string {
 
 /** Said while a saved sign-in's OpenBot doesn't answer, and the window opens it again by itself. */
 function reconnectingLine(host: string): string {
-  return `You're offline, or ${host} isn't answering. OpenBot will reconnect by itself.`;
+  return `You're offline, or ${host} isn't answering. ${PRODUCT_NAME} will reconnect by itself.`;
 }
 
 type Opening = {
@@ -352,12 +353,12 @@ function Setup() {
   }
   return (
     <SetupPage
-      heading="Getting OpenBot ready"
+      heading={`Getting ${PRODUCT_NAME} ready`}
       className="launch-layout"
       rail={
         <aside className="rail" aria-label="Startup">
           <Lockup />
-          <h1 className="rail-title">Getting OpenBot ready</h1>
+          <h1 className="rail-title">Getting {PRODUCT_NAME} ready</h1>
         </aside>
       }
     >
@@ -375,7 +376,7 @@ function Setup() {
           </div>
         </>
       ) : launch.at === "opening" ? (
-        <StatusLine>Opening OpenBot…</StatusLine>
+        <StatusLine>Opening {PRODUCT_NAME}…</StatusLine>
       ) : (
         <p className="lede" role="status">
           Checking your saved setup…
@@ -557,6 +558,8 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    */
   const onFirstScreen = visibleSetupStep === "welcome" && !choosing;
   useEffect(() => {
+    // BotAsk light path: do not pull the Linux Bot computer / Podman image in the background.
+    if (botaskSkipsVirtualComputer()) return;
     // Nothing of OpenBot here and nothing chosen yet (`windowsUnchecked`): Install starts them.
     if (!onFirstScreen || windowsUnchecked.current) return;
     void startEarlyDownloads();
@@ -1621,7 +1624,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
 
   if (checkingResume || checkingWindows) {
     return (
-      <SetupPage heading="Getting OpenBot ready">
+      <SetupPage heading={`Getting ${PRODUCT_NAME} ready`}>
         <p className="lede" role="status">
           {windowsBusy
             ? WINDOWS_BUSY
@@ -1666,6 +1669,8 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           startDownloads={startEarlyDownloads}
           onInstall={() => void chooseThisComputer()}
           failure={displayedFailure && <Failure problem={displayedFailure} />}
+          root={root}
+          onRootChange={setRoot}
         />
       </main>
     );
@@ -1868,6 +1873,15 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
             setStep("connect");
             local.start();
             // A Start the previous model was refused at stopped there: try it again with this one.
+            if (local.stopped && local.at === "start") local.retry();
+          }}
+          // BotAsk Onboarding.dc.html: Skip for now → HomeNoModel (start with no model choice).
+          onSkip={() => {
+            chosenModel.current = null;
+            setModel(null);
+            setSteps([]);
+            setStep("connect");
+            local.start();
             if (local.stopped && local.at === "start") local.retry();
           }}
           // A first run has nothing behind this screen to go back to.

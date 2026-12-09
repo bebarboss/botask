@@ -1,6 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { IconChevronRight } from "@/components/icons";
+import { IconChevronRight, IconSparkles } from "@/components/icons";
+import { PageEmpty } from "@/components/layout/page-parts";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,6 +42,12 @@ import {
   desktopAiConnectionQueryOptions,
 } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { IS_BOTASK } from "@/lib/botask";
+import {
+  botaskLightAiFallback,
+  botaskLightAiQueryOptions,
+} from "@/lib/botask-light-ai";
+import { appConfig } from "@/lib/generated/application-config";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 import {
@@ -53,6 +61,7 @@ import {
   SEVERAL,
   SEVERAL_FOR_THE_ORGANIZATION,
 } from "./ai-connection-list";
+import { useProviderPaths } from "@/lib/ai-connection/paths";
 
 /**
  * Settings → AI providers: the AI providers OpenBot's Bots run on and how OpenBot signs in to each, one
@@ -79,46 +88,127 @@ export function AiModelSection({
   const connection = useQuery(aiConnectionQueryOptions());
   const support = useQuery(desktopAiSupportQueryOptions());
   const list = useQuery(aiConnectionsQueryOptions("organization"));
-  if (connection.isPending || support.isPending || list.isPending) return null;
+  const lightAi = useQuery(botaskLightAiQueryOptions());
+  if (
+    connection.isPending ||
+    support.isPending ||
+    list.isPending ||
+    lightAi.isPending
+  )
+    return null;
+  const inDesktop = support.data === "in-place";
+  const several = list.data ? list.data.connections.length > 1 : false;
+  const sectionProps = alone
+    ? {}
+    : {
+        description: `${
+          organizationWide
+            ? "Choose an AI for everyone in your organization. Bots use it for anyone who hasn't connected their own."
+            : `Choose the AI provider your Bots use and how ${appConfig.brand.productName} signs in to it.`
+        }${several ? ` ${organizationWide ? SEVERAL_FOR_THE_ORGANIZATION : SEVERAL}` : ""}`,
+        title: organizationWide ? "Organization's AI" : "AI providers",
+      };
+  // Prefer the multi-connection list (including empty → "Connect an AI") whenever the server
+  // lists them. Do this before the null/older single-connection fallback, or BotAsk's light path
+  // shows a blank providers page when getAiConnection 404s.
+  if (list.data) {
+    // Env-fixed with nothing to show yet: still draw BotAsk's remembered light connection.
+    if (
+      connection.data &&
+      !connection.data.editable &&
+      desktopShell() === null &&
+      !botaskLightAiFallback() &&
+      !(connection.data.provider && connection.data.login)
+    ) {
+      return null;
+    }
+    // Env / light-path Claude: server list can stay empty while FIXED; show getAiConnection or
+    // BotAsk's remembered light choice so Settings keeps Anthropic visible.
+    const light = lightAi.data ?? botaskLightAiFallback();
+    const listed =
+      list.data.connections.length > 0
+        ? list.data
+        : connection.data?.provider && connection.data.login
+          ? {
+              connections: [
+                {
+                  id: connection.data.provider,
+                  provider: connection.data.provider,
+                  login: connection.data.login,
+                  model: connection.data.model,
+                  endpointHost: connection.data.endpointHost,
+                  ready: connection.data.ready,
+                  problem: connection.data.ready
+                    ? null
+                    : {
+                        code: "unreachable",
+                        detail: "This AI connection is not ready yet.",
+                      },
+                  isDefault: true,
+                  connectedAt:
+                    connection.data.changedAt ?? new Date().toISOString(),
+                  sharedSignIn: connection.data.sharedSignIn ?? null,
+                },
+              ],
+              signIns: list.data.signIns,
+            }
+          : light
+            ? {
+                connections: [
+                  {
+                    id: light.provider,
+                    provider: light.provider as typeof light.provider &
+                      string,
+                    login: light.login as "plan" | "api-key" | "endpoint" | "oauth",
+                    model: null,
+                    endpointHost: null,
+                    ready: true,
+                    problem: null,
+                    isDefault: true,
+                    connectedAt: new Date().toISOString(),
+                    sharedSignIn: null,
+                  },
+                ],
+                signIns: list.data.signIns,
+              }
+            : list.data;
+    return (
+      <PageSection {...sectionProps}>
+        <AiConnectionRows
+          list={listed}
+          organizationWide={organizationWide}
+          scope="organization"
+        />
+      </PageSection>
+    );
+  }
   if (
     connection.error ||
     support.error ||
     connection.data === null ||
     support.data === "older"
-  )
-    return <DesktopAiModelSection alone={alone} />;
+  ) {
+    const desktop = <DesktopAiModelSection alone={alone} />;
+    if (desktopShell() !== null) return desktop;
+    if (IS_BOTASK) {
+      return (
+        <PageSection {...sectionProps}>
+          <BotaskConnectEmpty />
+        </PageSection>
+      );
+    }
+    return desktop;
+  }
   if (!connection.data.editable) return null;
-  const inDesktop = support.data === "in-place";
-  // Several connections, where the server lists them; the one connection it had before otherwise.
-  const several = list.data ? list.data.connections.length > 1 : false;
   return (
-    <PageSection
-      {...(alone
-        ? {}
-        : {
-            description: `${
-              organizationWide
-                ? "Choose an AI for everyone in your organization. Bots use it for anyone who hasn't connected their own."
-                : "Choose the AI provider your Bots use and how OpenBot signs in to it."
-            }${several ? ` ${organizationWide ? SEVERAL_FOR_THE_ORGANIZATION : SEVERAL}` : ""}`,
-            title: organizationWide ? "Organization's AI" : "AI providers",
-          })}
-    >
-      {list.data && list.data.connections.length > 0 ? (
-        <AiConnectionRows
-          list={list.data}
+    <PageSection {...sectionProps}>
+      <PageRows>
+        <AiConnectionRow
+          connection={connection.data}
+          inDesktop={inDesktop}
           organizationWide={organizationWide}
-          scope="organization"
         />
-      ) : (
-        <PageRows>
-          <AiConnectionRow
-            connection={connection.data}
-            inDesktop={inDesktop}
-            organizationWide={organizationWide}
-          />
-        </PageRows>
-      )}
+      </PageRows>
     </PageSection>
   );
 }
@@ -362,6 +452,29 @@ function AiConnectionDialog({
   );
 }
 
+/** BotAsk light path: connect UI when the single-connection API is missing. */
+function BotaskConnectEmpty() {
+  const paths = useProviderPaths();
+  return (
+    <PageEmpty
+      action={
+        <Button
+          render={(props) => (
+            <Link {...paths.connect("organization")} {...props} />
+          )}
+          size="sm"
+        >
+          Connect an AI
+        </Button>
+      }
+      icon={IconSparkles}
+      title="Connect an AI"
+    >
+      Choose Ollama, an API key, or a signed-in plan so your Bots can run.
+    </PageEmpty>
+  );
+}
+
 /**
  * The row from before changing the connection in place: in an OpenBot Desktop older than that, or
  * against an OpenBot server that doesn't offer it. Change there stops OpenBot and opens Desktop's
@@ -375,8 +488,7 @@ function DesktopAiModelSection({ alone }: { alone: boolean }) {
       {...(alone
         ? {}
         : {
-            description:
-              "Choose the AI provider your Bots use and how OpenBot signs in to it.",
+            description: `Choose the AI provider your Bots use and how ${appConfig.brand.productName} signs in to it.`,
             title: "AI providers",
           })}
     >
@@ -395,8 +507,9 @@ function DesktopAiConnectionRow({
   const [open, setOpen] = useState(false);
   const change = useMutation(changeAiConnectionMutationOptions());
   const described = describeAiConnection(connection);
-  // On success the desktop app is stopping OpenBot, and this page goes with it.
+  // On success the desktop app is stopping the stack, and this page goes with it.
   const stopping = change.isPending || change.isSuccess;
+  const product = appConfig.brand.productName;
   return (
     <>
       <Item
@@ -426,8 +539,8 @@ function DesktopAiConnectionRow({
           <DialogBody className="mt-4 flex flex-col gap-3 text-sm">
             {described && <Details details={described.details} />}
             <p className="text-muted-foreground">
-              To change it, OpenBot stops and the setup window opens. OpenBot
-              starts again with the connection you choose there.
+              To change it, {product} stops and the setup window opens.{" "}
+              {product} starts again with the connection you choose there.
             </p>
             {change.error ? (
               <p className="text-destructive" role="alert">
@@ -447,7 +560,7 @@ function DesktopAiConnectionRow({
               onClick={() => change.mutate()}
               size="sm"
             >
-              {stopping ? "Stopping OpenBot…" : "Change AI connection"}
+              {stopping ? `Stopping ${product}…` : "Change AI connection"}
             </Button>
           </DialogFooter>
         </DialogContent>

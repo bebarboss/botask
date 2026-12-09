@@ -1,6 +1,7 @@
 import { IconDeviceDesktop } from "@/components/icons";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
+import { IS_BOTASK } from "@/lib/botask";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { useComputerInUse } from "./use-computer-in-use";
 
@@ -9,11 +10,14 @@ export function ComputerControlButton({
   computerId,
   onTakeControl,
   prominent = false,
+  /** Second action that releases control and closes (ChatPopup "Run in background"). */
+  onRunInBackground,
 }: {
   computerId: string;
   onTakeControl?: () => void;
   /** Take control drawn solid rather than outlined: where it is the one action offered, over the Bot's screen. */
   prominent?: boolean;
+  onRunInBackground?: () => void;
 }) {
   const { control, busy, problem, change, someoneElse } =
     useComputerControl(computerId);
@@ -21,19 +25,37 @@ export function ComputerControlButton({
   const human = control?.holder === "human" && !someoneElse;
   return (
     <div className="flex flex-col items-start gap-1">
-      <Button
-        size="sm"
-        variant={human || prominent ? "default" : "outline"}
-        disabled={busy || !control || control.transitioning || someoneElse}
-        aria-busy={busy || control?.transitioning}
-        onClick={async () => {
-          if (await change?.(human ? "release" : "take")) {
-            if (!human) onTakeControl?.();
-          }
-        }}
-      >
-        {human ? "Hand back" : "Take control"}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        {IS_BOTASK && human && onRunInBackground ? (
+          <Button
+            disabled={busy || !control || control.transitioning || someoneElse}
+            onClick={async () => {
+              if (await change?.("release")) onRunInBackground();
+            }}
+            size="sm"
+            variant="outline"
+          >
+            Run in background
+          </Button>
+        ) : null}
+        <Button
+          size="sm"
+          variant={human || prominent ? "default" : "outline"}
+          disabled={busy || !control || control.transitioning || someoneElse}
+          aria-busy={busy || control?.transitioning}
+          onClick={async () => {
+            if (await change?.(human ? "release" : "take")) {
+              if (!human) onTakeControl?.();
+            }
+          }}
+        >
+          {human
+            ? IS_BOTASK
+              ? "Done, hand back to Bot"
+              : "Hand back"
+            : "Take control"}
+        </Button>
+      </div>
       {control?.transitioning ? (
         <span className="text-xs text-muted-foreground" role="status">
           Finishing the current action…
@@ -68,6 +90,8 @@ export function ComputerChatControls({
   fitsBeside = true,
   open,
   onOpenChange,
+  /** BotAsk Chat.dc.html: show "Bot computer" label beside the icon. */
+  labeled = false,
 }: {
   computerId?: string;
   /**
@@ -81,6 +105,7 @@ export function ComputerChatControls({
   fitsBeside?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  labeled?: boolean;
 }) {
   const { control, someoneElse } = useComputerControl(
     computerId ?? "",
@@ -111,14 +136,23 @@ export function ComputerChatControls({
   return (
     <Button
       aria-expanded={open}
-      aria-label={open ? "Close Computer" : "Open Computer"}
+      aria-label={
+        labeled
+          ? open
+            ? "Close Bot computer"
+            : "Bot computer"
+          : open
+            ? "Close Computer"
+            : "Open Computer"
+      }
       className={open ? "relative bg-foreground/5" : "relative"}
       disabled={!computerId}
       onClick={() => onOpenChange(!open)}
-      size="icon"
+      size={labeled ? "sm" : "icon"}
       variant="ghost"
     >
       <IconDeviceDesktop className="size-4.5" />
+      {labeled ? <span>Bot computer</span> : null}
       {needsYou ? (
         <span
           aria-label="Needs you"

@@ -1,0 +1,1 @@
+{"model":"qwen3:4b","messages":[{"role":"user","content":"Say hello in one short sentence."}],"max_tokens":64,"tools":[{"type":"function","function":{"name":"noop","description":"do nothing","parameters":{"type":"object","properties":{}}}}]}

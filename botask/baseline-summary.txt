@@ -1,0 +1,15 @@
+# bun test baseline (phase 1, before feature changes beyond botask/ folder)
+
+Ran in WSL ~/botask on 2026-12-04 with Bun 1.4.5
+
+9626 pass
+2500 skip
+285 fail
+156 errors
+107996 expect() calls
+Ran 12411 tests across 1397 files. [1265.43s]
+
+Full log: botask/baseline-bun-test.txt (also ~/botask/botask/baseline-bun-test.txt in WSL)
+
+Note: failures include desktop Windows signing / CI workflow tests and similar;
+this is the recorded baseline before BotAsk feature edits.

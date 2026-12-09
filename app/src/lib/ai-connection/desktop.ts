@@ -83,10 +83,19 @@ export type Plan = "claude" | "chatgpt";
  * finishes on its own. A Desktop older than that ignores the ask and answers Claude's code page
  * instead, which `finishesInDesktop` tells apart.
  */
-export function beginPlanSignIn(plan: Plan): Promise<{ url: string }> {
+export function beginPlanSignIn(
+  plan: Plan,
+  options?: { loopback?: boolean },
+): Promise<{ url: string }> {
+  // Loopback finishes alone; manual shows Claude's code page for paste. BotAsk's Connect
+  // page (web app inside the Desktop webview) uses manual — a long `finish_plan_sign_in`
+  // wait from that webview was freezing the window as "Not Responding".
+  const loopback = options?.loopback !== false;
   return desktop(
     "begin_plan_sign_in",
-    plan === "claude" ? { plan, redirect: "loopback" } : { plan },
+    plan === "claude"
+      ? { plan, redirect: loopback ? "loopback" : "manual" }
+      : { plan },
     "Couldn't start signing in. Try again.",
   );
 }
@@ -165,6 +174,21 @@ export function cancelProviderSignIn(attemptId: string): Promise<void> {
   );
 }
 
+/**
+ * BotAsk light path: write a Desktop-held Claude/xAI sign-in into the project `.env` and clear the
+ * Ollama/OpenAI env lock. The running web app must be restarted to pick it up.
+ */
+export function applyBotaskLightAi(input: {
+  provider: string;
+  login: string;
+}): Promise<string> {
+  return desktop(
+    "botask_apply_light_ai",
+    { provider: input.provider, login: input.login },
+    "Couldn't save the sign-in to the project. Try again.",
+  );
+}
+
 /** Start the one plan engine a plan needs, and wait until it answers. Touches nothing else. */
 export function prepareAiConnection(
   provider: AiConnectionProvider,
@@ -173,7 +197,7 @@ export function prepareAiConnection(
   return desktop(
     "prepare_ai_connection",
     { provider, login },
-    "OpenBot couldn't start what this plan needs. Try again.",
+    "Couldn't start what this plan needs. Try again.",
   );
 }
 
@@ -198,6 +222,6 @@ export function settleAiConnection(connection: {
         ? { endpointHost: connection.endpointHost }
         : {}),
     },
-    "OpenBot Desktop couldn't finish the switch.",
+    "Couldn't finish the switch.",
   );
 }

@@ -1398,6 +1398,42 @@ a.button-link:hover {
   line-height: 22px;
 }
 
+/* Welcome: pick which drive holds the install folder / Podman disk. */
+.storage-drive {
+  margin: 12px 0 8px;
+}
+
+.storage-drive h3 {
+  margin: 0 0 4px;
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.storage-drive-row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.storage-drive-row button.chosen {
+  outline: 2px solid var(--accent, var(--primary));
+  outline-offset: 1px;
+}
+
+/* BotAsk: optional full Self-Contained install under the light path. */
+.botask-full-install {
+  margin-top: 16px;
+}
+
+.botask-full-install > summary {
+  cursor: pointer;
+  color: var(--text-secondary, var(--muted-foreground));
+  font-size: var(--text-sm);
+}
+
+.botask-full-install[open] > summary {
+  margin-bottom: 10px;
+}
+
 /* A disclosure: options almost nobody should open. */
 details {
   border-top: 1px solid var(--border);

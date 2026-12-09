@@ -472,6 +472,27 @@ function createStates(where: Where): States {
         return false;
       case "default_root":
         return "/Users/you/OpenBot";
+      case "show_botask_web":
+        return null;
+      case "list_storage_drives":
+        return [
+          {
+            letter: "C:",
+            free: 36 * 1024 ** 3,
+            canHold: true,
+            reason: null,
+            suggestedRoot: "C:\\Users\\you\\OpenBot",
+          },
+          {
+            letter: "D:",
+            free: 400 * 1024 ** 3,
+            canHold: true,
+            reason: null,
+            suggestedRoot: "D:\\BotAsk",
+          },
+        ];
+      case "set_install_root":
+        return typeof args?.root === "string" ? args.root : "D:\\BotAsk";
       case "already_configured":
         return relaunch
           ? {

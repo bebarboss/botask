@@ -79,6 +79,9 @@ fn main() {
                     "ai_providers",
                     "begin_plan_sign_in",
                     "finish_plan_sign_in",
+                    // BotAsk light: write a Desktop-held Claude plan into the project .env.
+                    "botask_apply_light_ai",
+                    "botask_light_ai_choice",
                     "cancel_plan_sign_in",
                     "begin_provider_sign_in",
                     "finish_provider_sign_in",

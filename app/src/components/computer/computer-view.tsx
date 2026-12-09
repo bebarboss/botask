@@ -49,6 +49,7 @@ import {
   type Screenshot,
   startComputer,
 } from "@/lib/computers/screen";
+import { IS_BOTASK } from "@/lib/botask";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
@@ -998,16 +999,32 @@ export function ComputerView({
           <Button onClick={() => setLeaving(false)} size="sm" variant="ghost">
             Stay
           </Button>
-          <Button
-            onClick={() => {
-              setLeaving(false);
-              setExpanded(false);
-            }}
-            size="sm"
-            variant="outline"
-          >
-            Keep control
-          </Button>
+          {IS_BOTASK ? (
+            <Button
+              disabled={changingControl}
+              onClick={async () => {
+                if (await changeControl?.("release")) {
+                  setLeaving(false);
+                  setExpanded(false);
+                }
+              }}
+              size="sm"
+              variant="outline"
+            >
+              Run in background
+            </Button>
+          ) : (
+            <Button
+              onClick={() => {
+                setLeaving(false);
+                setExpanded(false);
+              }}
+              size="sm"
+              variant="outline"
+            >
+              Keep control
+            </Button>
+          )}
           <Button
             disabled={changingControl}
             onClick={async () => {
@@ -1018,7 +1035,7 @@ export function ComputerView({
             }}
             size="sm"
           >
-            Hand back
+            {IS_BOTASK ? "Done, hand back to Bot" : "Hand back"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1568,7 +1585,10 @@ export function ComputerView({
                 // A computer refused a start has no screen to take, and so nothing to record either.
                 actions={
                   startBlocked ? null : (
-                    <ComputerControlButton computerId={computerId} />
+                    <ComputerControlButton
+                      computerId={computerId}
+                      onRunInBackground={() => setExpanded(false)}
+                    />
                   )
                 }
                 notice={wheelNotice}

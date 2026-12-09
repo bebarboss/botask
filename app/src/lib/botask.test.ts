@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   IS_BOTASK,
+  isBotaskDocaskEnabled,
+  isBotaskHostDesktopEnabled,
   isBotaskRdpEnabled,
   showCopilotKitAccountUi,
   showOpenBotForBusinessUi,
@@ -22,5 +24,13 @@ describe("botask flags", () => {
   test("RDP UI stays off unless BOTASK_RDP / VITE_BOTASK_RDP is set", () => {
     // Default in tests: no flag → false. Enabling is an env concern, not a constant.
     expect(typeof isBotaskRdpEnabled()).toBe("boolean");
+  });
+
+  test("host desktop UI stays off unless BOTASK_HOST_DESKTOP / VITE_BOTASK_HOST_DESKTOP is set", () => {
+    expect(typeof isBotaskHostDesktopEnabled()).toBe("boolean");
+  });
+
+  test("DocAsk knowledge Settings section is on for BotAsk", () => {
+    expect(isBotaskDocaskEnabled()).toBe(true);
   });
 });

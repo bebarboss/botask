@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { PageShell } from "@/components/layout/page-shell";
 import { ComputersPage } from "@/components/manage/computers-page";
+import { BotaskDocaskSection } from "@/components/settings/botask-docask-section";
+import { BotaskHostDesktopSection } from "@/components/settings/botask-host-desktop-section";
 import { BotaskRdpSection } from "@/components/settings/botask-rdp-section";
 import { BrowserSections } from "@/components/settings/browsers/browser-sections";
 import {
@@ -9,11 +11,16 @@ import {
   ConnectionSections,
 } from "@/components/settings/connection-sections";
 import { ThisComputerSections } from "@/components/settings/this-computer-sections";
-import { isBotaskRdpEnabled } from "@/lib/botask";
+import {
+  isBotaskDocaskEnabled,
+  isBotaskHostDesktopEnabled,
+  isBotaskRdpEnabled,
+} from "@/lib/botask";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { desktopConnectionQueryOptions } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { editionOf } from "@/lib/edition-guard";
+import { appConfig } from "@/lib/generated/application-config";
 import { useScrollToSection } from "@/lib/settings/computer-sections";
 
 /**
@@ -63,14 +70,16 @@ function ComputerPage() {
         personal
           ? "Your Bots share one computer, where each keeps its own browser signed in. A command one Bot runs can still read another Bot's files. Choose folders they can read here, and connect the browsers you teach them in."
           : connected
-            ? "Connect the browsers you teach your Bots in, and see which OpenBot this app is connected to."
+            ? `Connect the browsers you teach your Bots in, and see which ${appConfig.brand.productName} this app is connected to.`
             : desktop
-              ? "Connect the browsers you teach your Bots in, and see what OpenBot runs on this computer."
+              ? `Connect the browsers you teach your Bots in, and see what ${appConfig.brand.productName} runs on this computer.`
               : "Connect the browsers you teach your Bots in."
       }
       title="Computer"
     >
       {personal ? <ComputersPage embedded /> : null}
+      {isBotaskDocaskEnabled() ? <BotaskDocaskSection /> : null}
+      {isBotaskHostDesktopEnabled() ? <BotaskHostDesktopSection /> : null}
       {isBotaskRdpEnabled() ? <BotaskRdpSection /> : null}
       {!desktop || !connection ? null : connection.mode === "connected" ? (
         <ConnectionSections address={connection.address} />

@@ -1,4 +1,4 @@
-import { IconListDetails, IconSettings } from "@/components/icons";
+import { IconFolder, IconListDetails, IconSettings } from "@/components/icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
@@ -15,6 +15,7 @@ import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewe
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { ChatFilesSheet } from "@/components/channels/chat-files-sheet";
 import { ConversationActions } from "@/components/channels/conversation-actions";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
@@ -27,7 +28,9 @@ import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
 import { agentQueryOptions } from "@/lib/agents/queries";
+import { IS_BOTASK } from "@/lib/botask";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
+import { appConfig } from "@/lib/generated/application-config";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import {
   type AgentChannel,
@@ -135,6 +138,7 @@ function RouteComponent() {
   // BotAsk (design Chat.dc.html): keep chat full-width; Bot computer opens as an overlay, not a side pane.
   const skinId = useSkinId();
   const chatFullWidth = skinId === "botask";
+  const [filesOpen, setFilesOpen] = useState(false);
   const [computerFits, setComputerFits] = useState(false);
   const computerBeside = computerFits && !chatFullWidth;
   // Over the conversation, a card waiting on the person closes the Computer and keeps it shut.
@@ -298,12 +302,27 @@ function RouteComponent() {
                 <IconListDetails className="size-4.5" />
               </Button>
             ) : null}
+            {IS_BOTASK ? (
+              <Button
+                aria-label="Files"
+                aria-pressed={filesOpen}
+                className={filesOpen ? "bg-foreground/5" : undefined}
+                disabled={agentId === undefined}
+                onClick={() => setFilesOpen(true)}
+                size={chatFullWidth ? "sm" : "icon"}
+                variant="ghost"
+              >
+                <IconFolder className="size-4.5" />
+                {chatFullWidth ? <span>Files</span> : null}
+              </Button>
+            ) : null}
             <ComputerChatControls
               computerId={agentId}
               noComputers={noComputers}
               fitsBeside={computerBeside}
               open={isWatching}
               onOpenChange={(open) => show(open ? "watch" : null)}
+              labeled={chatFullWidth}
             />
             <Button
               aria-label="This conversation's Bot"
@@ -319,6 +338,14 @@ function RouteComponent() {
           </div>
         </div>
       </div>
+      {IS_BOTASK ? (
+        <ChatFilesSheet
+          botId={agentId}
+          botName={named?.name}
+          onOpenChange={setFilesOpen}
+          open={filesOpen}
+        />
+      ) : null}
       {agentId && channel.data?.agentIds.length === 1 ? (
         <BotPausedBanner agentId={agentId} />
       ) : null}
@@ -364,7 +391,8 @@ function ChannelBody({
     // OpenBot can't be reached the wait has no end in sight, and the line above already says why.
     return waitingForOpenBot ? (
       <p className="p-8 text-sm text-muted-foreground">
-        This conversation will show here when OpenBot answers.
+        This conversation will show here when {appConfig.brand.productName}{" "}
+        answers.
       </p>
     ) : null;
   }

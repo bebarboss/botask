@@ -8,6 +8,7 @@ import {
   agentOrbDriftSeconds,
   agentOrbSizing,
 } from "../../shared/agent-orb";
+import { IS_BOTASK, PRODUCT_NAME } from "./botask";
 import { noticeOnClick, restingLook } from "./orbNotice";
 
 /** One part of setup, named for what it is about rather than counted. */
@@ -90,16 +91,18 @@ export function Lockup({
   /** The mark's size in px: 32, or the smaller lockup's 22. */
   size?: 32 | 22;
 }) {
+  // BotAsk: product name only. Keep "by CopilotKit" only on upstream OpenBot sign-in screens.
+  const credit = byCopilotKit && !IS_BOTASK;
   return (
     <div className="lockup" aria-hidden="true">
       <Orb size={size} />
       <span>
-        OpenBot
+        {PRODUCT_NAME}
         <sup className="trademark" aria-hidden="true">
           ™
         </sup>
       </span>
-      {byCopilotKit && <span className="lockup-by">by CopilotKit</span>}
+      {credit && <span className="lockup-by">by CopilotKit</span>}
     </div>
   );
 }
@@ -168,6 +171,7 @@ export function SetupRail({
   /** At the sidebar's foot: what runs behind the step, or the way to another choice. */
   foot?: ReactNode;
 }) {
+  const setupTitle = `Set up ${PRODUCT_NAME}`;
   return (
     <aside
       className={underLights() ? "rail" : "rail under-title-bar"}
@@ -175,9 +179,9 @@ export function SetupRail({
     >
       <Lockup byCopilotKit={byCopilotKit} />
       {heading ? (
-        <h1 className="rail-title">Set up OpenBot</h1>
+        <h1 className="rail-title">{setupTitle}</h1>
       ) : (
-        <p className="rail-title">Set up OpenBot</p>
+        <p className="rail-title">{setupTitle}</p>
       )}
       {children}
       {foot && <div className="rail-foot">{foot}</div>}

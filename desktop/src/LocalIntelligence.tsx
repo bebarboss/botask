@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PRODUCT_NAME } from "./botask";
 import { CopilotKitSignInWait } from "./CopilotKitSignInWait";
 import { ExternalLink } from "./ExternalLink";
 import {
@@ -99,33 +100,33 @@ const DOWNLOAD_EVERY_MS = 1_000;
 export const ROOM_EVERY_MS = 10_000;
 
 const unreadable: Problem = {
-  said: "OpenBot got an answer it couldn't read. Retry. If it happens again, copy the logs below.",
+  said: `${PRODUCT_NAME} got an answer it couldn't read. Retry. If it happens again, copy the logs below.`,
 };
 
 type Phase = "setup" | "connect" | "wait" | "start";
 
 /*
  * In the person's words: the back end, its releases and the CLI are the log's business. Every row
- * says what OpenBot is doing for them, and the running one how far along it is ("Step 3 of 4").
+ * says what the product is doing for them, and the running one how far along it is ("Step 3 of 4").
  */
 const PHASES: [Phase, string][] = [
-  ["setup", "Setting up OpenBot"],
-  ["connect", "Connecting OpenBot"],
-  ["wait", "Getting OpenBot ready"],
-  // Not "Starting OpenBot": that is the screen's own heading.
-  ["start", "Opening OpenBot"],
+  ["setup", `Setting up ${PRODUCT_NAME}`],
+  ["connect", `Connecting ${PRODUCT_NAME}`],
+  ["wait", `Getting ${PRODUCT_NAME} ready`],
+  // Not "Starting …": that is the screen's own heading.
+  ["start", `Opening ${PRODUCT_NAME}`],
 ];
 
 /**
- * The rows as a first run's Finishing setup says them. There OpenBot opens only on Open OpenBot,
- * once it is up, so its last row is "Starting OpenBot", which is not that screen's heading.
+ * The rows as a first run's Finishing setup says them. The product opens only on Open,
+ * once it is up, so its last row is "Starting …", which is not that screen's heading.
  */
 export function firstRunRows(sequence: LocalSequence): LocalSequence {
   return {
     ...sequence,
     steps: sequence.steps.map((row) =>
-      row.step === "Opening OpenBot"
-        ? { ...row, step: "Starting OpenBot" }
+      row.step === `Opening ${PRODUCT_NAME}`
+        ? { ...row, step: `Starting ${PRODUCT_NAME}` }
         : row,
     ),
   };

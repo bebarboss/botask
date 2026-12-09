@@ -1,0 +1,11 @@
+{
+  "name": "botask-host-desktop-bridge",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "description": "BotAsk localhost MCP bridge: control this Windows desktop session",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node --watch server.mjs"
+  }
+}

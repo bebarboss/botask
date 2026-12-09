@@ -59,6 +59,7 @@ import {
   describeConnection,
 } from "@/lib/ai-connection/describe";
 import {
+  applyBotaskLightAi,
   beginPlanSignIn,
   beginProviderSignIn,
   cancelPlanSignIn,
@@ -94,9 +95,10 @@ import {
   signInRetired,
   signInWords,
 } from "@/lib/ai-connection/providers";
-import type {
-  AiConnectionEntry,
-  ConnectionScope,
+import {
+  aiConnectionKeys,
+  type AiConnectionEntry,
+  type ConnectionScope,
 } from "@/lib/ai-connection/queries";
 import {
   awaitSignInRedirect,
@@ -116,9 +118,12 @@ import type {
   AiSignInInputMethod,
 } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { brandUserText, IS_BOTASK } from "@/lib/botask";
+import { rememberBotaskLightAi } from "@/lib/botask-light-ai";
 import { ClientError } from "@/lib/client";
 import { desktopSignInsQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { appConfig } from "@/lib/generated/application-config";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { markFor } from "@/lib/marks";
 import { queryClient } from "@/query-client";
@@ -316,8 +321,13 @@ function loginsFor(
   mode: ChooserMode,
   served: readonly string[],
 ) {
-  if (mode.kind === "personal" || mode.kind === "adding")
+  if (mode.kind === "personal" || mode.kind === "adding") {
+    // BotAsk Desktop light path: offer Claude plan / xAI sign-in Desktop holds, not only API keys.
+    // Upstream "adding" only shows those when the cloud server lists them in `signIns`.
+    if (IS_BOTASK && desktopShell() !== null)
+      return loginsHere(provider, true, served);
     return personalLogins(provider, mode.signIns);
+  }
   if (mode.share && !mode.inDesktop)
     return sharedLogins(provider, mode.share.signIns);
   return loginsHere(provider, mode.inDesktop, served);
@@ -423,6 +433,11 @@ export function ChooseConnection({
   // A person's own, or one more in a list: the server runs sign-ins, keys elsewhere, Back to the list.
   const serverOwned = personal || adding !== null;
   const steps = adding ? signInStepsFor(adding.scope) : personalSignInSteps;
+  // Inside OpenBot Desktop, which can take a plan's redirect for the server's sign-in.
+  const inDesktopWindow = desktopShell() !== null;
+  // BotAsk in the Desktop window: offer Claude/xAI sign-in UI. Do NOT set `inDesktop` for
+  // connect/prepare — that starts plan engines (Podman) and freezes the light path.
+  const botaskDesktopSignIn = IS_BOTASK && inDesktopWindow;
   const inDesktop = mode.kind === "organization" && mode.inDesktop;
   const organizationWide =
     mode.kind === "organization" && mode.organizationWide === true;
@@ -431,10 +446,10 @@ export function ChooseConnection({
     mode.kind === "organization" && !mode.inDesktop && mode.share
       ? mode.share
       : null;
-  // The server runs the sign-in (Connect your AI's), never OpenBot Desktop.
-  const serverRun = serverOwned || share !== null;
-  // Inside OpenBot Desktop, which can take a plan's redirect for the server's sign-in.
-  const inDesktopWindow = desktopShell() !== null;
+  // The server runs the sign-in (Connect your AI's), never OpenBot Desktop — except BotAsk Desktop,
+  // which holds Claude plan / xAI OAuth itself (begin_claude_sign_in / begin_model_oauth).
+  const serverRun =
+    (serverOwned || share !== null) && !botaskDesktopSignIn;
   // ChatGPT's first way: its browser sign-in where Desktop takes the redirect, a code elsewhere.
   const firstChatGptWay: ChatGptWay =
     serverRun && inDesktopWindow ? "browser" : "code";
@@ -467,6 +482,17 @@ export function ChooseConnection({
   const [signedIn, setSignedIn] = useState(false);
   const [signInFailure, setSignInFailure] = useState<Failure | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  /** BotAsk light: only while Connect is applying — success closes via onConnected. */
+  const [lightNote, setLightNote] = useState<string | null>(null);
+  const [lightBusy, setLightBusy] = useState(false);
+  // Drop a sticky note left by an older build (sessionStorage), so Restart text does not stick.
+  useEffect(() => {
+    try {
+      sessionStorage.removeItem("botask.lightAiNote");
+    } catch {
+      // ignore
+    }
+  }, []);
   const [chatGptWay, setChatGptWay] = useState<ChatGptWay>(firstChatGptWay);
   /*
    * Desktop couldn't take this provider's redirect (an older Desktop, a busy port, a server from
@@ -764,9 +790,17 @@ export function ChooseConnection({
       } else if (login === "plan") {
         const plan: Plan = provider.id === "anthropic" ? "claude" : "chatgpt";
         attempt.current = { plan };
+        // BotAsk Connect (webview): never await a long loopback finish — that freezes the
+        // window as "Not Responding". Claude always uses the code-paste page here.
+        if (IS_BOTASK && plan === "claude") {
+          const { url } = await beginPlanSignIn(plan, { loopback: false });
+          if (!current()) return;
+          setWaiting({ url, codeBack: true });
+          setSigningIn(false);
+          return;
+        }
         const { url } = await beginPlanSignIn(plan);
         if (!current()) return;
-        // A Desktop older than Claude's loopback sign-in sends Claude's code page: paste it here.
         const codeBack = plan === "claude" && !finishesInDesktop(url);
         setWaiting({ url, codeBack });
         window.open(url, "_blank", "noopener");
@@ -774,8 +808,40 @@ export function ChooseConnection({
           setSigningIn(false);
           return;
         }
-        // Otherwise the browser comes back to Desktop, and it finishes on its own.
         await finishPlanSignIn(plan);
+      } else if (IS_BOTASK && login === "oauth") {
+        // xAI device code: show the code, do not block the UI on finish IPC.
+        const begun = await beginProviderSignIn(
+          provider.id as "xai" | "cloudflare",
+        );
+        if (!current()) {
+          void cancelProviderSignIn(begun.attemptId).catch(() => {});
+          return;
+        }
+        attempt.current = { attemptId: begun.attemptId };
+        setWaiting({
+          url: begun.url,
+          code: begun.userCode,
+          attemptId: begun.attemptId,
+        });
+        setSigningIn(false);
+        // Finish in the background so Cancel / paste UI stay responsive.
+        void (async () => {
+          try {
+            await finishProviderSignIn(begun.attemptId);
+            if (!current()) return;
+            attempt.current = null;
+            setWaiting(null);
+            setSignedIn(true);
+            connectSignedIn();
+          } catch (error) {
+            if (!current()) return;
+            attempt.current = null;
+            setWaiting(null);
+            setSignInFailure(failureOf(error, "Couldn't sign in. Try again."));
+          }
+        })();
+        return;
       } else {
         const begun = await beginProviderSignIn(
           provider.id as "xai" | "cloudflare",
@@ -838,6 +904,9 @@ export function ChooseConnection({
       setWaiting(null);
       setSignInCode("");
       setSignedIn(true);
+      // BotAsk Desktop Claude paste: stay on "Signed in" so Connect is intentional — auto-connect
+      // remounted the page and felt like it bounced away right after the code.
+      if (IS_BOTASK && botaskDesktopSignIn && !signInId) return;
       connectSignedIn();
     } catch (error) {
       if (run.current !== mine) return;
@@ -893,19 +962,77 @@ export function ChooseConnection({
   }
 
   function send(body: AiConnectionInput) {
-    if (connect.isPending) return;
+    if (connect.isPending || lightBusy) return;
+    setLightNote(null);
+    // BotAsk light: never prepare/settle plan engines (Podman). API connect still runs;
+    // when the project `.env` locks the provider (Ollama), fall through to write the plan there.
+    const botaskLightSignIn =
+      botaskDesktopSignIn &&
+      (body.login === "plan" || body.login === "oauth");
     connect.mutate(
-      { input: body, desktop: inDesktop, onPhase: setPhase },
+      {
+        input: body,
+        desktop: botaskLightSignIn ? false : inDesktop,
+        onPhase: setPhase,
+      },
       {
         onSuccess: (connected) => {
           setApiKey("");
+          setLightNote(null);
           onConnected(connected);
+        },
+        onError: (error) => {
+          if (
+            !botaskLightSignIn ||
+            !(error instanceof ClientError) ||
+            error.code !== "AI_CONNECTION_FIXED"
+          )
+            return;
+          setLightBusy(true);
+          void applyBotaskLightAi({
+            provider: body.provider,
+            login: body.login,
+          })
+            .then(async (said) => {
+              connect.reset();
+              setLightNote(null);
+              rememberBotaskLightAi({
+                provider: body.provider,
+                login: body.login,
+              });
+              // Light path skips the mutation's onSuccess invalidate — refresh the list ourselves.
+              await queryClient.invalidateQueries({
+                queryKey: aiConnectionKeys.all,
+              });
+              await queryClient.invalidateQueries({
+                queryKey: aiConnectionKeys.list("organization"),
+              });
+              // Close like a normal connect: .env is updated; desktopProblem says reload once.
+              onConnected({
+                connection: {
+                  provider: body.provider,
+                  login: body.login,
+                  model: null,
+                  endpointHost: null,
+                  sharedSignIn: null,
+                },
+                desktopProblem: said,
+              });
+            })
+            .catch((applyError: unknown) => {
+              setLightNote(
+                applyError instanceof Error
+                  ? brandUserText(applyError.message)
+                  : "Couldn't save the sign-in to the project. Try again.",
+              );
+            })
+            .finally(() => setLightBusy(false));
         },
       },
     );
   }
 
-  const busy = connect.isPending;
+  const busy = connect.isPending || lightBusy;
   const pendingLabel =
     phase === "starting"
       ? `Starting ${provider?.id === "anthropic" ? "Claude" : "ChatGPT"}…`
@@ -935,7 +1062,7 @@ export function ChooseConnection({
         description={
           provider
             ? adding
-              ? "OpenBot checks the connection before it saves it. Nothing changes if the check fails."
+              ? `${appConfig.brand.productName} checks the connection before it saves it. Nothing changes if the check fails.`
               : "OpenBot checks the connection before it switches. Nothing changes if the check fails."
             : adding
               ? "Choose another AI your Bots can use. The ones already connected keep working."
@@ -1033,7 +1160,9 @@ export function ChooseConnection({
                       describeConnection(entry, adding?.owner)?.summary
                     ) : (
                       <span className="text-destructive">
-                        {entry.problem?.detail}
+                        {entry.problem?.detail
+                          ? brandUserText(entry.problem.detail)
+                          : null}
                       </span>
                     )}
                   </ItemDescription>
@@ -1222,7 +1351,13 @@ export function ChooseConnection({
           </FieldGroup>
         ) : null}
 
-        {connect.error ? <ConnectFailure error={connect.error} /> : null}
+        {lightNote ? (
+          <p className="text-sm text-foreground" role="status">
+            {lightNote}
+          </p>
+        ) : connect.error ? (
+          <ConnectFailure error={connect.error} />
+        ) : null}
       </ChooserBody>
       {back || provider ? (
         <ChooserFooter>
@@ -1261,14 +1396,17 @@ export function ChooseConnection({
  */
 function ConnectFailure({ error }: { error: { readonly message: string } }) {
   const detail = desktopDetail(error);
+  const said = failureSaid(error);
   return (
     <div className="flex flex-col gap-1 text-sm" role="alert">
-      <p className="text-destructive">{failureSaid(error)}</p>
+      <p className="text-destructive">
+        {typeof said === "string" ? brandUserText(said) : said}
+      </p>
       {detail ? (
         <details className="text-muted-foreground">
           <summary className="cursor-pointer">Technical details</summary>
           <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">
-            {detail}
+            {brandUserText(detail)}
           </pre>
         </details>
       ) : null}
@@ -1341,7 +1479,7 @@ const SIGN_IN_SAYS: Record<string, string> = {
     "Anthropic opens in your browser. Approve the request there, then paste the code it shows you.",
   openai:
     "OpenAI opens in your browser. It finishes on its own once you approve.",
-  xai: "Authorize OpenBot to use models available to your xAI account.",
+  xai: `Authorize ${appConfig.brand.productName} to use models available to your xAI account.`,
   cloudflare:
     "Choose one Cloudflare account in your browser and approve the request. Model calls go through that account's AI Gateway and are billed to its credits.",
 };

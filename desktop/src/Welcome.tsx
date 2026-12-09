@@ -14,8 +14,21 @@ import {
   earlyDownloadsMeasured,
   useEarlyDownloads,
 } from "./EarlyDownloads";
-import type { Problem } from "./Problem";
+import { invoke } from "@tauri-apps/api/core";
+import {
+  BOTASK_WEB_URL,
+  IS_BOTASK,
+  PRODUCT_NAME,
+  botaskSkipsVirtualComputer,
+} from "./botask";
+import { leaveFor } from "./handover";
+import {
+  asProblem,
+  InlineFailure,
+  type Problem,
+} from "./Problem";
 import { SetupRail } from "./Sections";
+import { StorageDrivePicker } from "./StorageDrivePicker";
 
 // The move screen draws the same marks on its OpenBot for Business row.
 export { CloudMarks };
@@ -77,6 +90,13 @@ export const SELF_CONTAINED_NEEDS = [
   "40 GB of free disk space",
 ] as const;
 
+/** BotAsk light path: in-app window, no Podman / Linux Bot computer download. */
+export const BOTASK_LIGHT_NEEDS = [
+  "A 64-bit Windows PC",
+  "Project web app answering on port 3010",
+  "Optional: host-desktop-bridge to control this Windows PC",
+] as const;
+
 /** Where OpenBot runs: on this computer, or at an address this app connects to. */
 export type Hosting = "this-computer" | "connect";
 
@@ -134,6 +154,8 @@ export function Welcome({
   startDownloads,
   onInstall,
   failure,
+  root = "",
+  onRootChange,
 }: {
   hosting: Hosting;
   /**
@@ -160,6 +182,10 @@ export function Welcome({
   onInstall: () => void;
   /** A failure from setup on this computer, shown inside this card rather than under it. */
   failure?: ReactNode;
+  /** Install folder path; drives the storage picker and early downloads. */
+  root?: string;
+  /** After the person picks a drive (`set_install_root`). */
+  onRootChange?: (root: string) => void;
 }) {
   const cloudOn = cloudEnabled();
   const cloud = cloudAddress();
@@ -284,10 +310,39 @@ export function Welcome({
       <HostingMark>
         <IconDeviceLaptop stroke={1.75} />
       </HostingMark>
-      <span className="tile-name">OpenBot (Self-Contained)</span>
+      <span className="tile-name">
+        {IS_BOTASK ? PRODUCT_NAME : "OpenBot (Self-Contained)"}
+      </span>
       <span className="tile-summary">{SELF_CONTAINED_SUMMARY}</span>
     </label>
   );
+  // BotAsk: local clone only — no Cloud, Business, or "connect to OpenBot at work".
+  if (IS_BOTASK) {
+    return (
+      <>
+        <SetupRail heading label={`${PRODUCT_NAME} on this PC`}>
+          <fieldset className="picker hosting">
+            <legend className="sr-only">{PRODUCT_NAME} on this PC</legend>
+            {localChoice}
+          </fieldset>
+        </SetupRail>
+        <div className="sheet welcome">
+          <header className="choice-head">
+            <h2>{PRODUCT_NAME}</h2>
+            <p>{SELF_CONTAINED_SUMMARY}</p>
+          </header>
+          <SelfContained
+            startDownloads={startDownloads}
+            onInstall={onInstall}
+            failure={failure}
+            resumes={resumes}
+            root={root}
+            onRootChange={onRootChange}
+          />
+        </div>
+      </>
+    );
+  }
   return (
     <>
       <SetupRail
@@ -298,9 +353,11 @@ export function Welcome({
           // (Self-Contained) last of all, never the way back from anywhere.
           <>
             {connectAside}
-            {!resumes && startDownloads && (
-              <EarlyDownloadsLine firstScreen quiet />
-            )}
+            {!resumes &&
+              startDownloads &&
+              !botaskSkipsVirtualComputer() && (
+                <EarlyDownloadsLine firstScreen quiet />
+              )}
           </>
         }
       >
@@ -420,6 +477,8 @@ export function Welcome({
             onInstall={onInstall}
             failure={failure}
             resumes={resumes}
+            root={root}
+            onRootChange={onRootChange}
           />
         )}
       </div>
@@ -433,12 +492,90 @@ function SelfContained({
   onInstall,
   failure,
   resumes,
+  root,
+  onRootChange,
 }: {
   startDownloads?: () => Promise<void>;
   onInstall: () => void;
   failure?: ReactNode;
   resumes: boolean;
+  root: string;
+  onRootChange?: (root: string) => void;
 }) {
+  const light = botaskSkipsVirtualComputer() && !resumes;
+  const [fullInstall, setFullInstall] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [lightProblem, setLightProblem] = useState<Problem | null>(null);
+
+  const openInApp = async () => {
+    setOpening(true);
+    setLightProblem(null);
+    try {
+      // Same handover as full install: stay in this Desktop window, never the system browser.
+      await leaveFor(() => invoke("show_botask_web"));
+    } catch (thrown: unknown) {
+      setLightProblem(asProblem(thrown));
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  if (light) {
+    return (
+      <>
+        <section className="needs" aria-labelledby="needs-heading">
+          <h3 id="needs-heading">BotAsk on this PC</h3>
+          <p className="lede">
+            Runs in this app window — not in a browser tab, and not in a
+            separate Linux Bot computer. Control this Windows PC with
+            host-desktop-bridge when you enable it.
+          </p>
+          <ul className="needs-list">
+            {BOTASK_LIGHT_NEEDS.map((need) => (
+              <li key={need}>{need}</li>
+            ))}
+          </ul>
+        </section>
+        <div className="row">
+          <button
+            type="button"
+            disabled={opening}
+            onClick={() => void openInApp()}
+          >
+            {opening ? "Opening…" : "Open BotAsk"}
+          </button>
+        </div>
+        <p className="caution">
+          Opens your local {PRODUCT_NAME} on {BOTASK_WEB_URL} (token from
+          this project&apos;s <code>.env</code>). No cloud service, no
+          ~40&nbsp;GB download.
+        </p>
+        {lightProblem ? <InlineFailure problem={lightProblem} /> : null}
+        <details
+          className="botask-full-install"
+          open={fullInstall}
+          onToggle={(e) => setFullInstall(e.currentTarget.open)}
+        >
+          <summary>Install with Bot computer (~40 GB) instead</summary>
+          <p className="lede">
+            Downloads Podman and an isolated Linux computer for Bots — the
+            optional full install path.
+          </p>
+          <ul className="needs-list">
+            {SELF_CONTAINED_NEEDS.map((need) => (
+              <li key={need}>{need}</li>
+            ))}
+          </ul>
+          {onRootChange ? (
+            <StorageDrivePicker root={root} onRootChange={onRootChange} />
+          ) : null}
+          <Install startDownloads={startDownloads} onInstall={onInstall} />
+        </details>
+        {failure}
+      </>
+    );
+  }
+
   return (
     <>
       <section className="needs" aria-labelledby="needs-heading">
@@ -454,6 +591,9 @@ function SelfContained({
           ))}
         </ul>
       </section>
+      {!resumes && onRootChange ? (
+        <StorageDrivePicker root={root} onRootChange={onRootChange} />
+      ) : null}
       {resumes ? (
         <div className="row">
           <button type="button" onClick={onInstall}>

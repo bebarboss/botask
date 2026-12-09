@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { buttonVariants } from "@/components/ui/button";
+import { PROVIDERS_ADDRESS } from "@/lib/ai-connection/paths";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { IS_BOTASK } from "@/lib/botask";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
@@ -10,8 +12,14 @@ import { queryClient } from "@/query-client";
  * `NO_AI_CONNECTION`). An organization that brings its own key, as every one on OpenBot Cloud does,
  * reads it on its first message.
  */
+/** Exact server wording — used to match run failures. Do not rebrand this string. */
 export const NO_AI_CONNECTION =
   "This organization doesn't have an AI connection yet. An admin can add a model key in Admin, under Vault.";
+
+/** What BotAsk shows instead of the vault/admin sentence. */
+export const NO_AI_CONNECTION_SHOWN = IS_BOTASK
+  ? "BotAsk doesn't have an AI connected yet. Connect Claude or another provider in Settings → AI providers."
+  : NO_AI_CONNECTION;
 
 /**
  * What the server says on OpenBot Cloud when a run has no AI, word for word: the person has none of
@@ -51,6 +59,15 @@ export function AddModelKeyLink({ reason }: { reason: string }) {
     );
   if (reason !== NO_AI_CONNECTION || !isOrganizationAdmin(me?.role))
     return null;
+  if (IS_BOTASK)
+    return (
+      <a
+        className={cn(buttonVariants({ size: "sm", variant: "outline" }))}
+        href={PROVIDERS_ADDRESS}
+      >
+        Connect AI
+      </a>
+    );
   return (
     <a
       className={cn(buttonVariants({ size: "sm", variant: "outline" }))}

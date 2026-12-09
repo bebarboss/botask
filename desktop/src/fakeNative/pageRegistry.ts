@@ -19,6 +19,7 @@ export const PAGE_COMMANDS = [
   "plugin:openbot-desktop|begin_plan_sign_in",
   "plugin:openbot-desktop|begin_provider_sign_in",
   "plugin:openbot-desktop|begin_sign_in_redirect",
+  "plugin:openbot-desktop|botask_apply_light_ai",
   "plugin:openbot-desktop|cancel_plan_sign_in",
   "plugin:openbot-desktop|cancel_provider_sign_in",
   "plugin:openbot-desktop|cancel_sign_in_redirect",

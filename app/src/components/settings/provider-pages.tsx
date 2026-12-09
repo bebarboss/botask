@@ -23,12 +23,19 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { BotaskVisionSection } from "@/components/settings/botask-vision-section";
 import { useCanConnectProviders } from "@/lib/ai-connection/can-connect";
+import { IS_BOTASK } from "@/lib/botask";
+import {
+  botaskLightAiFallback,
+  botaskLightAiQueryOptions,
+} from "@/lib/botask-light-ai";
 import {
   type AiConnectionOwner,
   connectionName,
   describeConnection,
 } from "@/lib/ai-connection/describe";
+import { appConfig } from "@/lib/generated/application-config";
 import {
   type Connected,
   makeDefaultAiConnectionMutationOptions,
@@ -91,18 +98,24 @@ function useProviders(scope: ConnectionScope) {
   const list = useQuery(aiConnectionsQueryOptions(scope));
   const support = useQuery(desktopAiSupportQueryOptions());
   const personal = useQuery(personalAiConnectionQueryOptions());
+  const lightAi = useQuery(botaskLightAiQueryOptions());
   // Each person brings their own AI here (OpenBot Cloud): the organization's is for everyone else.
   const organizationWide = personal.data?.available === true;
   const owner: AiConnectionOwner =
     scope === "organization" && organizationWide ? "organization" : "you";
   return {
     list,
+    lightAi: lightAi.data ?? botaskLightAiFallback(),
     personal: personal.data,
     organizationWide,
     owner,
     // Inside an OpenBot Desktop that changes the organization's AI in place.
     inDesktop: support.data === "in-place",
-    pending: list.isPending || support.isPending || personal.isPending,
+    pending:
+      list.isPending ||
+      support.isPending ||
+      personal.isPending ||
+      lightAi.isPending,
   };
 }
 
@@ -291,10 +304,10 @@ function ProviderDetails({
       backButton={back}
       description={
         gone
-          ? "OpenBot keeps the key or sign-in and never shows it."
+          ? `${appConfig.brand.productName} keeps the key or sign-in and never shows it.`
           : entry.isDefault
-            ? "Bots use it when nobody picked a model. OpenBot keeps the key or sign-in and never shows it."
-            : "Bots use it when someone picks one of its models. OpenBot keeps the key or sign-in and never shows it."
+            ? `Bots use it when nobody picked a model. ${appConfig.brand.productName} keeps the key or sign-in and never shows it.`
+            : `Bots use it when someone picks one of its models. ${appConfig.brand.productName} keeps the key or sign-in and never shows it.`
       }
       title={name}
     >
@@ -391,6 +404,15 @@ function ProviderDetails({
             <>
               {described?.details.length ? <Separator /> : null}
               <ImagesRow provider={entry.provider} />
+              {IS_BOTASK ? (
+                <BotaskVisionSection
+                  modelName={
+                    described?.details.find((d) =>
+                      /model|bots use/i.test(d.label),
+                    )?.value
+                  }
+                />
+              ) : null}
             </>
           ) : null}
           {/*
@@ -594,12 +616,34 @@ export function ConnectProviderPage({ scope }: { scope: ConnectionScope }) {
     provider: Connected["connection"]["provider"];
     round: number;
   }>();
+  // BotAsk light: Claude saved to .env (desktopProblem) — stay on a done screen, do not remount
+  // the chooser (that looked like the page "bounced" after pasting the code).
+  const [done, setDone] = useState<Connected | null>(null);
   const connectedName = lastConnected
     ? (providerById(lastConnected.provider)?.name ?? "Your AI")
     : null;
   const back = { label: AI_PROVIDERS_TITLE, linkProps: paths.list() };
   const list = providers.list.data;
-  const first = list?.connections.length === 0;
+  const light = providers.lightAi;
+  // Server list empty after Claude light save: still treat the remembered plan as connected.
+  const connected =
+    list && list.connections.length === 0 && light
+      ? [
+          {
+            id: light.provider,
+            provider: light.provider,
+            login: light.login as AiConnectionEntry["login"],
+            model: null,
+            endpointHost: null,
+            ready: true,
+            problem: null,
+            isDefault: true,
+            connectedAt: new Date().toISOString(),
+            sharedSignIn: null,
+          } satisfies AiConnectionEntry,
+        ]
+      : (list?.connections ?? []);
+  const first = connected.length === 0;
   const title = first
     ? scope === "personal"
       ? "Connect your AI"
@@ -619,6 +663,40 @@ export function ConnectProviderPage({ scope }: { scope: ConnectionScope }) {
         </p>
       </PageShell>
     );
+  if (done)
+    return (
+      <PageShell backButton={back} title={`Connected to ${describeConnection(done.connection)?.provider ?? "your AI"}`}>
+        <ConnectedRow connection={done.connection} owner={providers.owner} />
+        {done.desktopProblem ? (
+          <p className="mt-3 text-sm text-foreground" role="status">
+            {done.desktopProblem}
+          </p>
+        ) : null}
+      </PageShell>
+    );
+  // Already signed in on the light path: don't dump the person back on an empty Connect list.
+  if (first === false && list.connections.length === 0 && light && !lastConnected) {
+    return (
+      <PageShell
+        backButton={back}
+        title={`Connected to ${providerById(light.provider)?.name ?? "your AI"}`}
+      >
+        <ConnectedRow
+          connection={{
+            provider: light.provider,
+            login: light.login as Connected["connection"]["login"],
+            model: null,
+            endpointHost: null,
+            sharedSignIn: null,
+          }}
+          owner={providers.owner}
+        />
+        <p className="mt-3 text-muted-foreground text-sm" role="status">
+          BotAsk remembered this sign-in. Open AI providers to manage it.
+        </p>
+      </PageShell>
+    );
+  }
   return (
     <PageShell
       backButton={back}
@@ -626,7 +704,7 @@ export function ConnectProviderPage({ scope }: { scope: ConnectionScope }) {
         first
           ? scope === "personal"
             ? "Choose the AI your Bots use when they work for you. It's yours alone."
-            : "Choose the AI your Bots use. OpenBot checks the connection before it saves it."
+            : `Choose the AI your Bots use. ${appConfig.brand.productName} checks the connection before it saves it.`
           : "Choose another AI your Bots can use. The ones already connected keep working."
       }
       title={title}
@@ -640,16 +718,20 @@ export function ConnectProviderPage({ scope }: { scope: ConnectionScope }) {
             kind: "adding",
             scope,
             signIns: list.signIns,
-            connected: list.connections,
+            connected,
             owner: providers.owner,
           }}
           onBack={() => void navigate(paths.list())}
-          onConnected={({ connection }) =>
+          onConnected={(next) => {
+            if (next.desktopProblem) {
+              setDone(next);
+              return;
+            }
             setLastConnected((previous) => ({
-              provider: connection.provider,
+              provider: next.connection.provider,
               round: (previous?.round ?? 0) + 1,
-            }))
-          }
+            }));
+          }}
         />
       </ChooserCard>
       <p aria-live="polite" className="sr-only" role="status">
@@ -756,8 +838,8 @@ export function ChangeProviderPage({
       backButton={back}
       description={
         changesInPlace
-          ? "OpenBot checks the connection before it switches. Nothing changes if the check fails."
-          : "OpenBot checks the connection before it saves it. Nothing changes if the check fails."
+          ? `${appConfig.brand.productName} checks the connection before it switches. Nothing changes if the check fails.`
+          : `${appConfig.brand.productName} checks the connection before it saves it. Nothing changes if the check fails.`
       }
       title={title}
     >

@@ -1,0 +1,7 @@
+{
+  "name": "botask-rdp-bridge",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "description": "BotAsk RDP MCP bridge scaffold (Guacamole/FreeRDP TBD)"
+}

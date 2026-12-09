@@ -2775,6 +2775,18 @@
           "markdownDescription": "Enables the begin_sign_in_redirect command without any pre-configured scope."
         },
         {
+          "description": "Enables the botask_apply_light_ai command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-botask-apply-light-ai",
+          "markdownDescription": "Enables the botask_apply_light_ai command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the botask_light_ai_choice command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-botask-light-ai-choice",
+          "markdownDescription": "Enables the botask_light_ai_choice command without any pre-configured scope."
+        },
+        {
           "description": "Enables the cancel_plan_sign_in command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:allow-cancel-plan-sign-in",
@@ -3055,6 +3067,18 @@
           "type": "string",
           "const": "openbot-desktop:deny-begin-sign-in-redirect",
           "markdownDescription": "Denies the begin_sign_in_redirect command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the botask_apply_light_ai command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-botask-apply-light-ai",
+          "markdownDescription": "Denies the botask_apply_light_ai command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the botask_light_ai_choice command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-botask-light-ai-choice",
+          "markdownDescription": "Denies the botask_light_ai_choice command without any pre-configured scope."
         },
         {
           "description": "Denies the cancel_plan_sign_in command without any pre-configured scope.",

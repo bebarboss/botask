@@ -1,11 +1,11 @@
-# BotAsk — สเปคสำหรับ Cursor
+# YourBot — สเปคสำหรับ Cursor
 
 > **อ่านไฟล์นี้ทั้งหมดก่อนเริ่มงาน แล้วทำทีละเฟสตามลำดับ** ห้ามข้ามเฟส
 > เฟสหนึ่งจะนับว่าเสร็จก็ต่อเมื่อผ่าน "เกณฑ์ผ่าน" ของเฟสนั้นครบทุกข้อ
 
 ## 0. เป้าหมายและหลักการ
 
-**เป้าหมาย:** ทำแอปผู้ช่วย AI สำหรับใช้คนเดียวชื่อ **BotAsk** โดย fork จาก
+**เป้าหมาย:** ทำแอปผู้ช่วย AI สำหรับใช้คนเดียวชื่อ **YourBot** (ชื่อชั่วคราว) โดย fork จาก
 [CopilotKit/OpenBot](https://github.com/CopilotKit/openbot) ซึ่งใช้สัญญาอนุญาต MIT
 
 **หลักการ (เรียงตามความสำคัญ)**
@@ -97,43 +97,13 @@ OpenBot รองรับทั้ง 3 แบบอยู่แล้ว ง�
 - [ ] ใช้ Claude subscription: บอทตอบได้
 - [ ] ใช้แอปโดยยังไม่ตั้งโมเดลได้ (ดูหน้า `HomeNoModel` ในเฟส 4)
 
-## เฟส 3.5 — ตัวอ่านภาพสำรอง (ฟีเจอร์ใหม่ ไม่มีใน OpenBot)
-
-**ปัญหา:** โมเดลบางตัวที่ต่อผ่าน gateway อ่านภาพไม่ได้ รูปที่ผู้ใช้ส่งหรือ screenshot จะถูกทิ้งไป
-**ดีไซน์:** `design/SettingsVision.dc.html`
-
-1. **ตรวจตอนต่อโมเดล:** ทำทุกครั้งที่บันทึกหรือทดสอบการเชื่อมต่อในหน้า Settings → Model
-   - **ถ้าเป็น Ollama:** เรียก `POST /api/show` แล้วดูว่า `capabilities` มีค่า `"vision"` หรือไม่
-   - **ถ้าเป็น gateway ที่ใช้รูปแบบ OpenAI:**
-     - ถ้า `GET /models` ส่ง `architecture.input_modalities` มา (เช่นแบบ OpenRouter) ให้ใช้ค่านั้น
-     - ถ้าไม่มี ให้ส่ง chat request ที่แนบรูป PNG ขนาด 1×1 พิกเซลไปทดสอบ 1 ครั้ง ถ้าได้ error หรือโมเดลตอบว่าไม่เห็นรูป ให้ถือว่าอ่านภาพไม่ได้
-   - แสดงผลในการ์ดว่า "Reading images: Yes/No"
-2. **ถ้าอ่านภาพไม่ได้:** แสดงป๊อปอัพ "This model can’t read images" ให้เลือกโมเดลอ่านภาพตัวเบาของ Ollama
-   - `gemma3:4b` ประมาณ 3.3 GB (ค่าเริ่มต้น แนะนำ)
-   - `qwen2.5vl:3b` ประมาณ 3.2 GB (เหมาะกับเอกสารและ screenshot)
-   - `moondream` ประมาณ 1.7 GB (เบาที่สุด อ่านได้แค่พื้นฐาน)
-   - ก่อนดาวน์โหลด ตรวจด้วย `GET /api/tags` ถ้ามีโมเดลนั้นในเครื่องอยู่แล้ว ไม่ต้องดาวน์โหลดใหม่
-3. **ดาวน์โหลด:** ใช้ `POST /api/pull` แบบ stream แสดง progress bar ได้ ปิดป๊อปอัพแล้วการดาวน์โหลดต้องทำต่อ และแจ้งเตือนเมื่อเสร็จ ถ้าไม่ได้ติดตั้ง Ollama ให้แสดงลิงก์ไปหน้าติดตั้งแทน
-4. **ใช้งาน:** บันทึกค่า `VISION_FALLBACK_MODEL` (โมเดลที่เลือก) ไว้ระดับ deployment
-   - ถ้าข้อความหรือผลลัพธ์จากเครื่องมือมีรูป และโมเดลหลักอ่านภาพไม่ได้ ให้ส่งรูปไปให้โมเดลอ่านภาพผ่าน Ollama (`/v1/chat/completions`) ก่อน
-   - แทนรูปด้วยข้อความ `[Image description: …]` แล้วส่งต่อให้โมเดลหลัก
-   - **อย่าส่งรูปออกนอกเครื่อง** ในขั้นนี้
-5. ตรวจซ้ำเมื่อเปลี่ยนโมเดลหลัก ถ้าโมเดลหลักตัวใหม่อ่านภาพได้เอง ก็ไม่ต้องใช้ตัวอ่านภาพสำรอง
-
-> ฟีเจอร์นี้ต้องแก้ core ในจุดที่ประกอบ request ไปหาโมเดล ให้ **หยุดและเสนอจุดที่จะแก้ก่อนลงมือ** ตามกฎในหัวข้อ "วิธีทำงานของ Cursor" และทำเป็นโค้ดแยกที่ปิดได้ด้วย flag เพื่อให้ merge กับ upstream ได้ง่าย
-
-**เกณฑ์ผ่าน**
-- [ ] ต่อโมเดลที่อ่านภาพไม่ได้แล้วป๊อปอัพเด้งขึ้นมา ดาวน์โหลดได้ และเห็น progress
-- [ ] ส่งรูปเข้าแชตแล้วบอทอธิบายรูปได้ ทั้งที่โมเดลหลักอ่านภาพไม่ได้
-- [ ] เปลี่ยนไปใช้โมเดลที่อ่านภาพได้เอง แล้วระบบเลิกใช้ตัวอ่านภาพสำรอง
-
-## เฟส 4 — Skin "BotAsk"
+## เฟส 4 — Skin "YourBot"
 
 ### 4.1 วิธีทำ
-- เพิ่ม skin id `botask` ใน `SKIN_IDS` (`shared/user-preferences.ts`) และลงทะเบียนใน `app/src/skins/registry.ts`
+- เพิ่ม skin id `yourbot` ใน `SKIN_IDS` (`shared/user-preferences.ts`) และลงทะเบียนใน `app/src/skins/registry.ts`
   - ดู `opendots`, `openduet` และ `openfuse` เป็นตัวอย่าง: `Frame`, `botLook` และ `screens`
-- ตั้ง `botask` เป็น `DEFAULT_SKIN`
-- ตั้งแบรนด์ใน `brand.yaml` ของ tenant package: `product_name: BotAsk`
+- ตั้ง `yourbot` เป็น `DEFAULT_SKIN`
+- ตั้งแบรนด์ใน `brand.yaml` ของ tenant package: `product_name: YourBot`
 - เปลี่ยนสีผ่าน token ใน `tokens/src/scheme.ts` แล้วรัน `bun run tokens:generate` **ห้ามแก้ `theme.css` ตรงๆ**
 - skin ใช้ endpoint เดิมทั้งหมด **ห้ามเพิ่ม endpoint**
 - ทำตามกฎใน `docs/design-system.md` และ `docs/app-guidelines.md` ให้ผ่านเทสต์ `app/tests/ui-look-guard.test.ts` และ `design-tokens.test.ts`
@@ -177,8 +147,6 @@ OpenBot รองรับทั้ง 3 แบบอยู่แล้ว ง�
 | `Approvals.dc.html` | `/_app/approvals` | บอกว่ากฎข้อไหนทำให้ต้องขออนุมัติ และมีปุ่ม "Always allow…" |
 | `Activity.dc.html` | `settings/_personal/activity` | ตารางพร้อมตัวกรอง และปุ่ม Export CSV |
 | `Settings*.dc.html` | `/settings/*` | เมนู 3 กลุ่ม: You, Every Bot และ System (ตัดหัวข้อของรุ่นทีมออก) หน้า Model ต้องมีตัวเลือก **Ollama / Claude Pro-Max sign-in / xAI sign-in / API key** (ตัวเลือกล็อกอินด้วยบัญชียังไม่มีในไฟล์ดีไซน์ ให้เพิ่มเป็นการ์ดแบบเดียวกัน) |
-| `SettingsVision.dc.html` | `/settings/providers` (Model) | การ์ดผลตรวจความสามารถของโมเดล และป๊อปอัพดาวน์โหลดตัวอ่านภาพ (ดูเฟส 3.5) |
-| `RdpAdd.dc.html`, `RdpSession.dc.html` | ใหม่ (ดูเฟส 6) | ฟอร์มเพิ่มเครื่อง Windows ผ่าน RDP และป๊อปอัพ session |
 | `Onboarding.dc.html`, `OnboardingComputer.dc.html` | desktop setup / `/onboarding` | ขั้นเลือกโมเดล**มีปุ่ม "Skip for now"** ที่พาไปหน้า `HomeNoModel` |
 
 หมายเหตุ: ใน `Main.dc.html` มีส่วนห้องรวมบอทติดมาท้ายไฟล์ด้วย ให้ใช้ `TeamRoom.dc.html` เป็นตัวอ้างอิงของหน้า group ส่วนจะแสดงห้องรวมบอทในหน้า Home ด้วยหรือไม่ ให้ถามผู้ใช้ก่อน
@@ -196,51 +164,7 @@ OpenBot รองรับทั้ง 3 แบบอยู่แล้ว ง�
 - ไม่มี code signing ได้ แต่ Windows จะขึ้นคำเตือนตอนติดตั้ง
 
 **เกณฑ์ผ่าน**
-- [ ] ติดตั้ง `.exe` ได้ แอปติดตั้ง Podman ให้เองถ้ายังไม่มี และเปิดมาเจอ skin BotAsk
-
-## เฟส 6 — โหมด RDP ในตัว (ฟีเจอร์ใหม่ ไม่มีใน OpenBot)
-
-**เป้าหมาย:** ผู้ใช้กรอกที่อยู่เครื่อง ชื่อผู้ใช้ และรหัสผ่าน แล้วบอทเข้าไปควบคุมเครื่อง Windows ผ่าน Remote Desktop ได้ **โดยไม่ต้องติดตั้งอะไรบนเครื่องปลายทาง**
-**ดีไซน์:** `design/RdpAdd.dc.html` (ฟอร์มเพิ่มเครื่อง), `design/RdpSession.dc.html` (ป๊อปอัพ session ซ้อนบนแชต) และหัวข้อ "Windows computers (Remote Desktop)" ใน `design/SettingsComputer.dc.html`
-
-**สถาปัตยกรรมที่แนะนำ** (แก้ core น้อยที่สุด)
-1. สร้าง service แยกชื่อ `rdp-bridge` เป็น container ใหม่ใน `docker-compose.yml`
-   - ใช้ **Apache Guacamole `guacd`** หรือ **FreeRDP** เป็นตัวต่อ RDP
-2. `rdp-bridge` เปิดตัวเองเป็น **MCP server** แล้วผู้ใช้เพิ่มผ่าน "Your own MCP servers" ที่มีอยู่แล้ว
-   - ทำแบบนี้จะได้ policy gateway, Approvals และ Activity log ของ OpenBot มาใช้ทันที **โดยไม่ต้องแก้ core**
-   - เครื่องมือ (tools):
-     - `rdp.connect(computer)` / `rdp.disconnect()`
-     - `rdp.screenshot()` ส่งรูปหน้าจอกลับไป
-     - `rdp.click(x, y, button)`, `rdp.double_click`, `rdp.drag`, `rdp.scroll`
-     - `rdp.type(text)`, `rdp.key(combo)`
-   - กำหนดประเภทเครื่องมือ: `rdp.screenshot` เป็น Read-only ส่วนตัวอื่นทั้งหมดเป็น "Changes things"
-3. **หน้าจอสดสำหรับผู้ใช้:** `rdp-bridge` เปิด WebSocket แบบ Guacamole แล้ว skin ใช้ `guacamole-common-js` แสดงผลในป๊อปอัพ
-   - มีปุ่ม Take over (ผู้ใช้ใช้เมาส์และคีย์บอร์ดเอง), Pause Bot และ End session
-   - ระหว่างที่ผู้ใช้ควบคุมอยู่ ต้องปฏิเสธคำสั่ง `rdp.*` จากบอท เหมือนกฎ take the wheel เดิม
-4. **รหัสผ่าน:** เก็บแบบเข้ารหัส ห้ามส่งให้โมเดล และห้ามเขียนลง log
-   - ให้ตรวจก่อนว่า Vault ของ OpenBot ส่งค่าให้ MCP server ได้หรือไม่ (ดูส่วน host token ของ MCP servers)
-   - ถ้าไม่ได้ ให้ `rdp-bridge` เก็บรหัสในที่เก็บเข้ารหัสของตัวเองด้วย `KEY_ENCRYPTION_KEY`
-   - **เสนอแนวทางให้ผู้ใช้อนุมัติก่อนลงมือ**
-5. **ความปลอดภัย** (ตามดีไซน์)
-   - ต้องอนุมัติก่อนเริ่มทุก session
-   - ปิด session อัตโนมัติเมื่อครบ 30 นาที
-   - เก็บ screenshot ทุกขั้นไว้ใน Activity
-   - ปิดการโอนไฟล์ไว้เป็นค่าเริ่มต้น
-   - เลือกได้ว่าบอทตัวไหนใช้เครื่องไหนได้
-   - **ห้ามต่อเครื่องที่ผู้ใช้ไม่ได้เพิ่มเองใน Settings**
-
-**ข้อจำกัดที่ต้องบอกผู้ใช้ใน UI**
-- เครื่องปลายทางต้องเป็น Windows Pro, Enterprise หรือ Server และเปิด Remote Desktop ไว้ เพราะ **Windows Home รับการเชื่อมต่อ RDP ไม่ได้**
-- ถ้าใช้ Windows ที่ไม่ใช่รุ่น Server แล้วต่อ RDP คนที่นั่งอยู่หน้าเครื่องจะถูก sign out ควรใช้บัญชี Windows แยกสำหรับบอท
-- การคุม GUI ด้วยภาพต้องใช้**โมเดลที่อ่านภาพได้และเก่งพอ** (เช่นบัญชี Claude) โมเดลเล็กบน Ollama ทำได้ไม่ดี ให้แสดงคำเตือนเมื่อโมเดลหลักอ่อนเกินไป
-- container ของบอทต้องเข้าถึงพอร์ต 3389 ของเครื่องปลายทางได้ (ใน LAN หรือผ่าน VPN)
-
-**เกณฑ์ผ่าน**
-- [ ] เพิ่มเครื่องได้ และ Test connection แสดงรุ่นของ Windows
-- [ ] บอทเปิดโปรแกรมบนเครื่องปลายทาง พิมพ์ และบันทึกไฟล์ได้ โดยขั้นที่เปลี่ยนแปลงข้อมูลต้องผ่าน Approvals
-- [ ] ป๊อปอัพแสดงหน้าจอสด และผู้ใช้ Take over แล้วคืนการควบคุมให้บอทได้
-- [ ] ไม่มีรหัสผ่านปรากฏในแชต log หรือ request ที่ส่งไปหาโมเดล
-- [ ] ครบ 30 นาทีแล้ว session ปิดเอง
+- [ ] ติดตั้ง `.exe` ได้ แอปติดตั้ง Podman ให้เองถ้ายังไม่มี และเปิดมาเจอ skin YourBot
 
 ---
 

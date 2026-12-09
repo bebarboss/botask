@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { RdpSessionDialog } from "@/components/computer/rdp-session-dialog";
 import { IconDeviceDesktop } from "@/components/icons";
 import {
   PageEmpty,
@@ -40,6 +41,7 @@ export function BotaskRdpSection() {
   const [vaultSecretName, setVaultSecretName] = useState("");
   const [screenSize, setScreenSize] =
     useState<BotaskRdpTarget["screenSize"]>("1280x800");
+  const [session, setSession] = useState<BotaskRdpTarget | null>(null);
 
   function persist(next: BotaskRdpTarget[]) {
     saveBotaskRdpTargets(next);
@@ -94,6 +96,14 @@ export function BotaskRdpSection() {
               </ItemContent>
               <ItemActions>
                 <Button
+                  onClick={() => setSession(t)}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  Open session
+                </Button>
+                <Button
                   onClick={() => remove(t.id)}
                   size="sm"
                   type="button"
@@ -106,6 +116,14 @@ export function BotaskRdpSection() {
           ))}
         </PageRows>
       )}
+
+      <RdpSessionDialog
+        onOpenChange={(open) => {
+          if (!open) setSession(null);
+        }}
+        open={session !== null}
+        target={session}
+      />
 
       <PageRows className="mt-6">
         <Item>

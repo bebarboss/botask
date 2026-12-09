@@ -1,0 +1,27 @@
+# Overlay: docker compose -f docker-compose.yml -f botask/rdp-bridge/docker-compose.rdp.yml up -d rdp-bridge
+services:
+  rdp-bridge:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: ["botask-rdp"]
+    environment:
+      KEY_ENCRYPTION_KEY: ${KEY_ENCRYPTION_KEY:-}
+      # Named Vault secrets are resolved by the OpenBot server / MCP host token path when wired.
+      RDP_BRIDGE_PORT: "8787"
+    ports:
+      - "127.0.0.1:8787:8787"
+      - "[::1]:8787:8787"
+    networks:
+      - default
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8787/health').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5

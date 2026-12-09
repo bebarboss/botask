@@ -26,6 +26,7 @@ import {
 } from "@/lib/ai-connection/queries";
 import type { AiConnection } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { IS_BOTASK } from "@/lib/botask";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { StepIntro } from "./onboarding-frame";
 import type { OnboardingStep } from "./onboarding-wizard";
@@ -90,7 +91,20 @@ export function useAiStep(): OnboardingStep {
           </div>
         </div>
       ) : null,
-    primaryDisabled: !connected,
+    // BotAsk (Onboarding.dc.html): Skip for now → HomeNoModel. Cloud still blocks until connected.
+    primaryDisabled: IS_BOTASK ? false : !connected,
+    ...(IS_BOTASK
+      ? {
+          secondary: { label: "Skip for now" },
+          optional: true,
+          footnote: (
+            <p className="text-muted-foreground text-xs">
+              Look around first. Bots start working once you pick a model in
+              Settings.
+            </p>
+          ),
+        }
+      : {}),
   };
 }
 

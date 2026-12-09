@@ -23,6 +23,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { companySignInQueryOptions } from "@/lib/auth/company-sign-in";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { appConfig } from "@/lib/generated/application-config";
 import { formatHotkey, HOTKEYS } from "@/lib/hotkeys/hotkeys";
 import { loadFirstScreenAfter } from "@/lib/route-data";
 import { instructionsQueryOptions } from "@/lib/settings/queries";
@@ -67,7 +68,7 @@ function RouteComponent() {
     <PageShell
       // OpenBot itself, not one of this person's settings, so beside the title, not in the list.
       action={<StarOnGitHubButton />}
-      description="Set your name, how OpenBot looks, and the instructions every Bot follows."
+      description={`Set your name, how ${appConfig.brand.productName} looks, and the instructions every Bot follows.`}
       title="General"
     >
       {/*

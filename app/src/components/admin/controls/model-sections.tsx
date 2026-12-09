@@ -47,6 +47,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { describeConnection } from "@/lib/ai-connection/describe";
 import { providerById } from "@/lib/ai-connection/providers";
+import { appConfig } from "@/lib/generated/application-config";
 import {
   type AiConnection,
   aiConnectionQueryOptions,
@@ -206,7 +207,7 @@ function FixedConnectionRow({
         <ItemDescription>
           {connection.editable
             ? `${described?.summary ?? "No AI provider yet."} Change it in Settings.`
-            : `${described?.summary ?? "No AI provider yet."} Set by whoever runs OpenBot.`}
+            : `${described?.summary ?? "No AI provider yet."} Set by whoever runs ${appConfig.brand.productName}.`}
         </ItemDescription>
       </ItemContent>
     </Item>

@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { IconBrandGithub } from "@/components/icons";
 import { OPENBOT_REPO_URL } from "@/components/star-prompt/star-prompt";
 import { buttonVariants } from "@/components/ui/button";
+import { IS_BOTASK } from "@/lib/botask";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { recordNudge } from "@/lib/notices";
 import {
@@ -30,6 +31,8 @@ export function StarOnGitHubButton() {
   const dismiss = useMutation(
     dismissNoticeMutationOptions(queryClient, userId),
   );
+  // BotAsk fork: don't push upstream OpenBot GitHub starring.
+  if (IS_BOTASK) return null;
   if (capabilities?.edition !== "personal") return null;
 
   return (

@@ -10,9 +10,10 @@ import { PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { showOpenBotForBusinessUi } from "@/lib/botask";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { appConfig } from "@/lib/generated/application-config";
 
 /** The sentence an Admin setting that needs a team shows in the personal edition. */
-export const FOR_A_TEAM = "This applies when OpenBot runs for a team.";
+export const FOR_A_TEAM = `This applies when ${appConfig.brand.productName} runs for a team.`;
 
 /**
  * Where an Admin page or section sets something the personal edition has no use for, it shows

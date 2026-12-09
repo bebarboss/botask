@@ -27,6 +27,8 @@ import {
 import { AI_PROVIDERS_TITLE } from "@/lib/ai-connection/paths";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { IS_BOTASK } from "@/lib/botask";
+import { appConfig } from "@/lib/generated/application-config";
 import { managePaths } from "@/lib/manage-paths";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { primitive, VAULT } from "@/lib/primitives";
@@ -41,7 +43,7 @@ export const SETTINGS_GROUPS: readonly { id: SettingsGroup; label: string }[] =
   [
     { id: "you", label: "You" },
     { id: "every-bot", label: "Every Bot" },
-    { id: "openbot", label: "OpenBot" },
+    { id: "openbot", label: appConfig.brand.productName },
   ];
 
 type SettingsSidebarItem = {
@@ -210,7 +212,10 @@ export function SettingsSidebar({
       : 0;
   const hasOrganization =
     (useOrganizationChoices()?.organizations.length ?? 0) > 0;
-  const items = settingsSidebarItems(capabilities?.edition ?? "team").filter(
+  // BotAsk personal clone: until capabilities arrive, don't flash team-only rows.
+  const edition =
+    capabilities?.edition ?? (IS_BOTASK ? "personal" : "team");
+  const items = settingsSidebarItems(edition).filter(
     (option) =>
       (!option.setup || canSetUp) && (!option.organization || hasOrganization),
   );

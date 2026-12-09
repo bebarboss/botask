@@ -20,13 +20,17 @@ import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { WorkingNow } from "@/components/channels/working-now";
 import { BusinessLink } from "@/components/edition/business-link";
 import { HomeField, useHomeIntro } from "@/components/home/home-field";
+import { HomeNoModelCard } from "@/components/home/home-no-model";
 import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { agentListQueryOptions, isSharedWithYou } from "@/lib/agents/queries";
+import { aiConnectionQueryOptions } from "@/lib/ai-connection/queries";
 import { firstConversationGreeting } from "@/lib/auth/greeting";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { IS_BOTASK } from "@/lib/botask";
+import { appConfig } from "@/lib/generated/application-config";
 import {
   beginPendingStart,
   endPendingStart,
@@ -171,6 +175,12 @@ function RouteComponent() {
   const explore = agents?.filter(isSharedWithYou);
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const attachmentLimits = useAttachmentLimits();
+  const aiConnection = useQuery(aiConnectionQueryOptions());
+  /** BotAsk HomeNoModel: no org AI yet, or it is not ready. */
+  const noModel =
+    IS_BOTASK &&
+    aiConnection.isSuccess &&
+    (aiConnection.data === null || aiConnection.data.ready === false);
   /*
    * The personal edition has nobody to share a Bot with. Its Explore lists the Bots included with
    * OpenBot, and when there are none it shows nothing: "Nobody has shared a Bot with you yet" was
@@ -389,11 +399,16 @@ function RouteComponent() {
               typed.current = true;
             }}
           >
+            {noModel ? (
+              <div className="mb-6 w-full max-w-2xl">
+                <HomeNoModelCard />
+              </div>
+            ) : null}
             <StarterSuggestions
               bot={fallback}
-              disabled={pending || suggested.pending}
+              disabled={noModel || pending || suggested.pending}
               onSelect={async (message) => {
-                if (!fallback) return;
+                if (!fallback || noModel) return;
                 // Sent as a message written in the box is, to the Bot the tasks are offered for.
                 await send(
                   {
@@ -411,7 +426,12 @@ function RouteComponent() {
               agents={toAgentOptions(agents)}
               commands={skillCommands}
               className="w-full max-w-2xl"
-              disabled={!fallback}
+              disabled={noModel || !fallback}
+              placeholder={
+                noModel
+                  ? "Connect a model to start chatting with your Bots"
+                  : undefined
+              }
               // The box reads its words once, when it mounts; a start that fails while this page is
               // open is a new box with them in it.
               key={restores}
@@ -423,7 +443,7 @@ function RouteComponent() {
               modelPicker={
                 <ModelPicker
                   catalogue={models.data}
-                  disabled={!fallback}
+                  disabled={noModel || !fallback}
                   onChange={draftModel.choose}
                   value={draftModel.value}
                 />
@@ -479,8 +499,8 @@ function RouteComponent() {
                     !fallback && "invisible",
                   )}
                 >
-                  OpenBot picks the right Bot. Type <code>@</code> to choose
-                  one.
+                  {appConfig.brand.productName} picks the right Bot. Type{" "}
+                  <code>@</code> to choose one.
                 </p>
               )}
             </div>

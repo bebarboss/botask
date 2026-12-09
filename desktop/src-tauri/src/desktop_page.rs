@@ -73,7 +73,7 @@ pub const PLUGIN: &str = "openbot-desktop";
 pub const QUIT_SHORTCUT_PAGE: &str = include_str!("quit-shortcut.js");
 
 /// The permissions a page needs for every command here.
-pub const PERMISSIONS: [&str; 47] = [
+pub const PERMISSIONS: [&str; 49] = [
     "openbot-desktop:allow-connection",
     "openbot-desktop:allow-sign-out",
     "openbot-desktop:allow-sign-in-refused",
@@ -104,6 +104,8 @@ pub const PERMISSIONS: [&str; 47] = [
     "openbot-desktop:allow-ai-providers",
     "openbot-desktop:allow-begin-plan-sign-in",
     "openbot-desktop:allow-finish-plan-sign-in",
+    "openbot-desktop:allow-botask-apply-light-ai",
+    "openbot-desktop:allow-botask-light-ai-choice",
     "openbot-desktop:allow-cancel-plan-sign-in",
     "openbot-desktop:allow-begin-provider-sign-in",
     "openbot-desktop:allow-finish-provider-sign-in",
@@ -549,6 +551,27 @@ async fn finish_plan_sign_in(
     crate::finish_plan_sign_in_now(app, plan, code).await
 }
 
+/// BotAsk light: apply a Desktop-held Claude plan to the project `.env` when the API refuses
+/// (`AI_CONNECTION_FIXED` from Ollama/`OPENAI_*` in that file).
+#[tauri::command]
+async fn botask_apply_light_ai(
+    app: tauri::AppHandle,
+    provider: String,
+    login: String,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::botask_apply_light_ai_now(&app, &provider, &login)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// BotAsk light: which AI Settings should show as connected when the server list is still empty.
+#[tauri::command]
+fn botask_light_ai_choice() -> Option<crate::BotaskLightAiChoice> {
+    crate::botask_light_ai_choice_now()
+}
+
 #[tauri::command]
 async fn cancel_plan_sign_in(
     app: tauri::AppHandle,
@@ -756,6 +779,8 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             ai_providers,
             begin_plan_sign_in,
             finish_plan_sign_in,
+            botask_apply_light_ai,
+            botask_light_ai_choice,
             cancel_plan_sign_in,
             begin_provider_sign_in,
             finish_provider_sign_in,
@@ -817,7 +842,7 @@ mod tests {
     /// The two 1Password commands are the page's own, each with its permission, listed once.
     #[test]
     fn the_page_may_ask_the_two_1password_commands() {
-        assert_eq!(super::PERMISSIONS.len(), 47);
+        assert_eq!(super::PERMISSIONS.len(), 48);
         for permission in [
             "openbot-desktop:allow-onepassword-available",
             "openbot-desktop:allow-onepassword-fill",

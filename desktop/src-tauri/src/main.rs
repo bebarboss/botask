@@ -7944,6 +7944,249 @@ async fn show_openbot<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(),
     shown
 }
 
+/**
+BotAsk light path: show the web app inside this Desktop window (no external browser), without
+requiring a Podman / Bot computer install. Port 3010 must already answer on loopback.
+*/
+#[tauri::command]
+async fn show_botask_web<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Problem> {
+    let asked = std::time::Instant::now();
+    log::info!("[show-botask] asked (in-window, no virtual computer)");
+    let shown = tauri::async_runtime::spawn_blocking(move || show_botask_web_on(app))
+        .await
+        .map_err(|error| {
+            Problem::with("BotAsk could not open in this window.", error.to_string())
+        })
+        .and_then(|shown| shown);
+    logging::outcome("show-botask", asked, &shown);
+    shown
+}
+
+fn show_botask_web_on<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Problem> {
+    const PORT: u16 = 3010;
+    // Prefer 127.0.0.1: Tauri's capability `.remote("http://[::1]:…/*")` panics (invalid URL
+    // pattern). Vite may answer on [::1] first on some Windows setups.
+    let url = botask_loopback_app_url(PORT).ok_or_else(|| {
+        Problem::plain(
+            "BotAsk is not answering on port 3010 yet. Start the web app from the project, then try again.",
+        )
+    })?;
+    trust_owned_app(&app, &url);
+    let destination: tauri::Url = url
+        .parse()
+        .map_err(|_| Problem::plain("BotAsk returned an invalid app address."))?;
+    let destination = opened_by_setup(destination);
+    // Personal edition refuses bare loopback without the install token (OpenFromApp). Enter through
+    // the same one-use code path as show_openbot, using the project's OPENBOT_INSTALL_TOKEN.
+    let token = botask_light_install_token(&app);
+    if token.is_none() {
+        return Err(Problem::plain(
+            "BotAsk needs OPENBOT_INSTALL_TOKEN from the project .env (scripts/start.sh writes it). No virtual computer required — only that token so this window is admitted.",
+        ));
+    }
+    let as_http: reqwest::Url = destination
+        .as_str()
+        .parse()
+        .map_err(|_| Problem::plain("BotAsk returned an invalid app address."))?;
+    let entered = openbot_desktop_lib::install_token::entry(&as_http, token.as_deref());
+    let destination: tauri::Url = entered
+        .as_str()
+        .parse()
+        .map_err(|_| Problem::plain("BotAsk returned an invalid entry address."))?;
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| Problem::plain("the BotAsk window is not there to show it in"))?;
+    openbot_desktop_lib::install_token::forget_window_history(&window);
+    log::info!("[show-botask] navigating in-window through install entry (token present)");
+    window
+        .navigate(destination)
+        .map_err(|_| Problem::plain("BotAsk could not open in this window."))?;
+    // After the page is granted + opened: re-apply a remembered Claude choice into the project
+    // .env. Must not run before allow_app_page — and never fail Open BotAsk if sync skips.
+    botask_sync_light_ai_to_env(&app);
+    bring_to_front(&app, "BotAsk is showing");
+    Ok(())
+}
+
+/// Loopback app URL safe for Tauri navigation + IPC grants (IPv4 only).
+fn botask_loopback_app_url(port: u16) -> Option<String> {
+    let ipv4 = format!("http://127.0.0.1:{port}");
+    if stack::answering_within(port, "/", std::time::Duration::from_secs(2)).is_some() {
+        // If IPv4 answers, always use it — even when app_url preferred [::1].
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(2))
+            .default_headers(openbot_desktop_lib::client_version::headers())
+            .build()
+            .ok()?;
+        if client
+            .get(format!("{ipv4}/"))
+            .send()
+            .ok()
+            .filter(|response| response.status().is_success())
+            .is_some()
+        {
+            return Some(ipv4);
+        }
+    }
+    let found = stack::app_url(port)?;
+    Some(found.replace("http://[::1]:", "http://127.0.0.1:"))
+}
+
+/// Install token for the light path: env first, then `.env` near the project / this exe / a
+/// remembered path. An installed BotAsk.exe is often far from the checkout — walk parents and keep
+/// the last path that worked. Never logged.
+fn botask_light_install_token<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
+    if let Ok(token) = std::env::var(openbot_desktop_lib::install_token::NAME) {
+        if !token.trim().is_empty() {
+            return Some(token);
+        }
+    }
+    let mut candidates = Vec::new();
+    for key in ["BOTASK_ROOT", "BOTASK_PROJECT", "OPENBOT_DIR"] {
+        if let Ok(root) = std::env::var(key) {
+            let root = root.trim();
+            if !root.is_empty() {
+                candidates.push(PathBuf::from(root).join(".env"));
+            }
+        }
+    }
+    candidates.push(selected_root_or_default(app).join(".env"));
+    candidates.push(stack::default_root().join(".env"));
+    if let Some(path) = botask_remembered_env_path() {
+        candidates.push(path);
+    }
+    for start in [std::env::current_exe().ok(), std::env::current_dir().ok()]
+        .into_iter()
+        .flatten()
+    {
+        let mut dir = if start.is_file() {
+            start.parent().map(|p| p.to_path_buf())
+        } else {
+            Some(start)
+        };
+        for _ in 0..10 {
+            let Some(here) = dir else { break };
+            candidates.push(here.join(".env"));
+            dir = here.parent().map(|p| p.to_path_buf());
+        }
+    }
+    for path in candidates {
+        let canon = path.canonicalize().unwrap_or(path);
+        if let Some(token) = read_openbot_install_token_dotenv(&canon) {
+            remember_botask_env_path(&canon);
+            return Some(token);
+        }
+    }
+    None
+}
+
+fn botask_light_env_memory() -> Option<PathBuf> {
+    let base = dirs::config_dir()?.join("BotAsk");
+    Some(base.join("light-project-env-path.txt"))
+}
+
+fn botask_remembered_env_path() -> Option<PathBuf> {
+    let memory = botask_light_env_memory()?;
+    let text = std::fs::read_to_string(memory).ok()?;
+    let path = PathBuf::from(text.trim());
+    if path.is_file() {
+        Some(path)
+    } else {
+        None
+    }
+}
+
+fn remember_botask_env_path(path: &Path) {
+    let Some(memory) = botask_light_env_memory() else {
+        return;
+    };
+    if let Some(parent) = memory.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(&memory, path.to_string_lossy().as_bytes());
+}
+
+/// Last AI the person chose on the light path (`anthropic:plan`), under `%APPDATA%\BotAsk\`.
+fn botask_light_ai_choice_path() -> Option<PathBuf> {
+    let base = dirs::config_dir()?.join("BotAsk");
+    Some(base.join("light-ai-choice.txt"))
+}
+
+fn remember_botask_light_ai(provider: &str, login: &str) {
+    let Some(path) = botask_light_ai_choice_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(&path, format!("{provider}:{login}\n"));
+}
+
+fn botask_remembered_light_ai() -> Option<(String, String)> {
+    let path = botask_light_ai_choice_path()?;
+    let text = std::fs::read_to_string(path).ok()?;
+    let line = text.lines().next()?.trim();
+    let (provider, login) = line.split_once(':')?;
+    let provider = provider.trim();
+    let login = login.trim();
+    if provider.is_empty() || login.is_empty() {
+        return None;
+    }
+    Some((provider.to_string(), login.to_string()))
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BotaskLightAiChoice {
+    pub provider: String,
+    pub login: String,
+}
+
+/// For Settings: the light-path AI Desktop remembered under `%APPDATA%\\BotAsk\\`.
+pub(crate) fn botask_light_ai_choice_now() -> Option<BotaskLightAiChoice> {
+    let (provider, login) = botask_remembered_light_ai()?;
+    Some(BotaskLightAiChoice { provider, login })
+}
+
+/// Best-effort: put a remembered light-path AI back into the project `.env` from Desktop's vault.
+fn botask_sync_light_ai_to_env<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let Some((provider, login)) = botask_remembered_light_ai() else {
+        return;
+    };
+    match botask_apply_light_ai_now(app, &provider, &login) {
+        Ok(said) => log::info!("[show-botask] light AI re-applied: {said}"),
+        Err(error) => log::info!("[show-botask] light AI sync skipped: {error}"),
+    }
+}
+
+fn read_openbot_install_token_dotenv(path: &Path) -> Option<String> {
+    let mut text = std::fs::read_to_string(path).ok()?;
+    if text.starts_with('\u{feff}') {
+        text = text.trim_start_matches('\u{feff}').to_string();
+    }
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some(rest) = line
+            .strip_prefix("OPENBOT_INSTALL_TOKEN=")
+            .or_else(|| line.strip_prefix("export OPENBOT_INSTALL_TOKEN="))
+        else {
+            continue;
+        };
+        let value = rest
+            .trim()
+            .trim_matches('"')
+            .trim_matches('\'')
+            .to_string();
+        if !value.is_empty() {
+            return Some(value);
+        }
+    }
+    None
+}
+
 fn ports_for_shell<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Result<openbot_env::Ports, Problem> {
@@ -8094,6 +8337,19 @@ fn setup_destination<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<tau
 /// Put the setup screen back, when there is something to set up again.
 #[tauri::command]
 fn show_setup<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
+    // BotAsk light: when the web app already answers on 3010, open it in this window instead of
+    // the setup asset page (a cargo-built .exe often has no bundled Welcome UI → localhost refused).
+    if botask_loopback_app_url(3010).is_some() {
+        match show_botask_web_on(app.clone()) {
+            Ok(()) => return Ok(()),
+            Err(problem) => {
+                log::info!(
+                    "[show-setup] light web skipped: {}",
+                    problem.said
+                );
+            }
+        }
+    }
     let window = app
         .get_webview_window("main")
         .ok_or("the OpenBot window is not there")?;
@@ -9251,9 +9507,15 @@ fn allow_app_page<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url
     if granted.contains(&origin) {
         return;
     }
+    // Tauri URL-pattern tokenizer rejects IPv6 literals (`http://[::1]:3010/*` panics).
+    let remote = if origin.contains("[::1]") {
+        origin.replacen("://[::1]", "://127.0.0.1", 1) + "/*"
+    } else {
+        format!("{origin}/*")
+    };
     let mut capability =
         tauri::ipc::CapabilityBuilder::new(format!("openbot-app-window-{}", granted.len()))
-            .remote(format!("{origin}/*"))
+            .remote(remote)
             .local(false)
             .window("main")
             .permission("core:window:allow-start-dragging")
@@ -11358,6 +11620,40 @@ fn selected_root(app: tauri::AppHandle) -> Option<String> {
         .unwrap()
         .as_ref()
         .map(|root| root.to_string_lossy().into_owned())
+}
+
+/// Fixed drives for the Welcome screen's storage picker (Windows). Empty elsewhere.
+#[tauri::command]
+fn list_storage_drives() -> Vec<win::StorageDrive> {
+    win::list_storage_drives(&stack::default_root())
+}
+
+/**
+Put the install folder (and Podman machine disk home) on `root`.
+
+The early downloads' space check looks at `engine::machine_home` each time they wait for room, so
+picking a roomier drive unpauses them without restarting the app.
+*/
+#[tauri::command]
+fn set_install_root(app: tauri::AppHandle, root: String) -> Result<String, Problem> {
+    // Welcome-screen pick: allow even when a remote connection was tried earlier this session.
+    let root = stack::root_from(&root);
+    if !root.is_absolute() {
+        return Err(Problem::plain("Choose a full folder path, for example D:\\BotAsk."));
+    }
+    if cfg!(target_os = "windows") {
+        win::holds_wsl_disk(&root).map_err(|reason| {
+            Problem::plain(format!(
+                "That drive cannot hold BotAsk's storage ({reason}). Pick an NTFS drive."
+            ))
+        })?;
+    }
+    remember_selected_root(&app.state::<Shell>(), &root);
+    log::info!(
+        "[install root] storage drive set to {} (machine home follows this folder)",
+        root.display()
+    );
+    Ok(root.to_string_lossy().into_owned())
 }
 
 /**
@@ -14090,10 +14386,17 @@ pub(crate) async fn finish_plan_sign_in_now(
             let token = finish_claude_sign_in(code).await?;
             tauri::async_runtime::spawn_blocking(move || {
                 openbot_desktop_lib::vault::remember(&root, "CLAUDE_CODE_OAUTH_TOKEN", &token)
+                    .map_err(|problem| problem.said)?;
+                // BotAsk light: remember the choice and write it into the project .env now, so the
+                // next web-app restart keeps Claude without signing in again.
+                remember_botask_light_ai("anthropic", "plan");
+                if let Some(env_path) = botask_remembered_env_path() {
+                    botask_write_claude_plan_to_env(&env_path, &root, &token)?;
+                }
+                Ok(())
             })
             .await
             .map_err(|error| error.to_string())?
-            .map_err(|problem| problem.said)
         }
         Plan::ChatGpt => {
             let store = finish_chatgpt_sign_in(app).await?;
@@ -14108,6 +14411,140 @@ pub(crate) async fn finish_plan_sign_in_now(
             .map_err(|_| "OpenBot couldn't save the ChatGPT sign-in. Try again.".to_string())
         }
     }
+}
+
+/// Write a Claude plan token into one or more project `.env` files and clear the Ollama/OpenAI lock.
+///
+/// On this machine Docker Compose often reads a WSL checkout (`.env` under `/home/botask/botask`)
+/// while BotAsk Desktop remembers the Windows path (`E:\\botask V2\\.env`). Both must be updated
+/// or AI providers keeps showing Ollama after Connect.
+fn botask_write_claude_plan_to_env(
+    env_path: &Path,
+    vault_root: &Path,
+    token: &str,
+) -> Result<(), String> {
+    let chosen_at = time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_string());
+    let mut owned = std::collections::BTreeMap::new();
+    owned.insert("CLAUDE_CODE_OAUTH_TOKEN".to_string(), token.to_string());
+    owned.insert("BOT_PROVIDER".to_string(), "anthropic".to_string());
+    owned.insert("BOT_MODEL".to_string(), "claude-sonnet-5-5".to_string());
+    // Without this the server keeps an empty / older connection and Settings never lists Anthropic.
+    owned.insert(
+        openbot_desktop_lib::ai_connection::CONNECTION_ENV.to_string(),
+        serde_json::json!({ "provider": "anthropic", "login": "plan" }).to_string(),
+    );
+    owned.insert(
+        openbot_desktop_lib::ai_connection::CHOSEN_AT_ENV.to_string(),
+        chosen_at,
+    );
+    // Server needs the Claude plan engine + picked harness named as agent-claude-sdk, or it logs
+    // environment-plan-unreachable and Settings stays empty while AI_CONNECTION_FIXED.
+    let claude = openbot_desktop_lib::ai_connection::Plan::Claude;
+    let harness = claude.address();
+    owned.insert("CLAUDE_PLAN_HARNESS_URL".to_string(), harness.clone());
+    owned.insert("PICKED_HARNESS_URL".to_string(), harness.clone());
+    owned.insert("PICKED_HARNESS_CONTAINER_URL".to_string(), harness);
+    owned.insert("PICKED_HARNESS_PORT".to_string(), claude.port().to_string());
+    owned.insert("PICKED_HARNESS_KIND".to_string(), "remote-ag-ui".to_string());
+    owned.insert("PICKED_HARNESS_NAME".to_string(), "Claude".to_string());
+    owned.insert("PICKED_HARNESS_SOURCE".to_string(), "installed".to_string());
+    owned.insert("OPENBOT_PICKED_HARNESS_FILE".to_string(), "1".to_string());
+    // Prefer an image already chosen in .env; otherwise the published Claude Agent SDK digest.
+    let claude_image = std::fs::read_to_string(env_path)
+        .ok()
+        .and_then(|text| {
+            text.lines().find_map(|line| {
+                let line = line.trim();
+                line.strip_prefix("CLAUDE_PLAN_IMAGE=")
+                    .map(|value| value.trim().trim_matches('"').to_string())
+                    .filter(|value| !value.is_empty())
+            })
+        })
+        .unwrap_or_else(|| {
+            "ghcr.io/copilotkit/openbot-agent-claude-sdk@sha256:cf796ceb613829d565952896e100880d1313e113a0c0ec0bcf977c6f86a164bc"
+                .to_string()
+        });
+    owned.insert("CLAUDE_PLAN_IMAGE".to_string(), claude_image.clone());
+    owned.insert("PICKED_HARNESS_IMAGE".to_string(), claude_image);
+    let mut purge = std::collections::BTreeMap::new();
+    for key in [
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+        "OPENAI_CONTAINER_BASE_URL",
+        "ANTHROPIC_API_KEY",
+        "COPILOTKIT_OPENAI_API",
+    ] {
+        purge.insert(key.to_string(), String::new());
+    }
+    let mut targets = vec![env_path.to_path_buf()];
+    for extra in botask_compose_env_paths() {
+        if !targets.iter().any(|path| path == &extra) {
+            targets.push(extra);
+        }
+    }
+    for path in &targets {
+        openbot_env::write(path, &owned, &purge)
+            .map_err(|error| format!("Couldn't update {}: {error}", path.display()))?;
+    }
+    let _ = openbot_desktop_lib::vault::remember(vault_root, "CLAUDE_CODE_OAUTH_TOKEN", token);
+    if let Some(project) = env_path.parent() {
+        let _ = openbot_desktop_lib::vault::remember(project, "CLAUDE_CODE_OAUTH_TOKEN", token);
+        for key in ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"] {
+            let _ = openbot_desktop_lib::vault::forget(project, key);
+        }
+    }
+    remember_botask_light_ai("anthropic", "plan");
+    Ok(())
+}
+
+/// Extra `.env` paths Docker Compose may read (WSL checkout), when they exist on this PC.
+fn botask_compose_env_paths() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for distro in ["Ubuntu", "Ubuntu-24.04", "Ubuntu-22.04", "Debian"] {
+        let candidate =
+            PathBuf::from(format!(r"\\wsl$\{distro}\home\botask\botask\.env"));
+        if candidate.is_file() {
+            paths.push(candidate);
+        }
+    }
+    paths
+}
+
+/**
+BotAsk light path (no Podman VM): when the project `.env` locks the AI provider (Ollama via
+`OPENAI_*`), Settings Connect cannot call `replaceAiConnection`. After a Desktop Claude plan
+sign-in, write the token into that `.env`, clear the OpenAI/Ollama lock, and ask for a restart.
+Also records the choice under `%APPDATA%\BotAsk\` so Open BotAsk can re-apply it later.
+*/
+pub(crate) fn botask_apply_light_ai_now<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    provider: &str,
+    login: &str,
+) -> Result<String, String> {
+    let env_path = botask_remembered_env_path().ok_or_else(|| {
+        "BotAsk doesn't know which project .env to update. Open BotAsk from this project once, then try again."
+            .to_string()
+    })?;
+    let root = sign_in_root(app)?;
+    if provider == "anthropic" && login == "plan" {
+        let token = openbot_desktop_lib::vault::recall(&root, "CLAUDE_CODE_OAUTH_TOKEN")
+            .map_err(|problem| problem.said)?
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| {
+                "Sign in to Anthropic first, then press Connect.".to_string()
+            })?;
+        botask_write_claude_plan_to_env(&env_path, &root, &token)?;
+        return Ok(
+            "Claude is saved. Reload Settings → AI providers (or reopen BotAsk) so Anthropic shows as connected."
+                .to_string(),
+        );
+    }
+    Err(
+        "BotAsk can only remember a Claude plan this way. Use an API key, or clear OPENAI_API_KEY and OPENAI_BASE_URL in .env yourself."
+            .to_string(),
+    )
 }
 
 /// Stop a plan's sign-in the person has left.
@@ -15417,6 +15854,7 @@ fn main() {
             reset_leftover_database,
             stop_stack,
             show_openbot,
+            show_botask_web,
             show_setup,
             already_running,
             last_failure,
@@ -15424,6 +15862,8 @@ fn main() {
             record_ai_connection_chosen,
             default_root,
             selected_root,
+            list_storage_drives,
+            set_install_root,
             providers,
             already_configured,
             begin_claude_sign_in,
@@ -15719,6 +16159,14 @@ fn main() {
             watch_security_floor(app.handle());
             if let Some(main) = app.get_webview_window("main") {
                 match_title_bar(&main.as_ref().window(), WindowPage::Setup);
+            }
+            // BotAsk light: cargo-built Desktop often has no Welcome assets (localhost refused).
+            // When the project web app already answers on 3010, open it in this window at launch.
+            if botask_loopback_app_url(3010).is_some() {
+                match show_botask_web_on(app.handle().clone()) {
+                    Ok(()) => log::info!("[launch] opened BotAsk web on 3010"),
+                    Err(problem) => log::info!("[launch] light web skipped: {}", problem.said),
+                }
             }
             fit_main_window_to_screen(app.handle());
             // Built by `generate_context!`, so the bridge plugin's permissions are compiled in.

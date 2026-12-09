@@ -1482,6 +1482,65 @@ pub fn docker_data_folder(
         .or_else(|| system_drive.map(|drive| format!(r"{drive}\")))
 }
 
+/// One fixed drive the setup window can put BotAsk's install folder (and Podman disk) on.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageDrive {
+    /// Drive letter as `D:`.
+    pub letter: String,
+    /// Bytes free on the volume.
+    pub free: u64,
+    /// Whether WSL can keep a disk on this drive (NTFS/ReFS fixed disk).
+    pub can_hold: bool,
+    /// Why it cannot hold a WSL disk, when `can_hold` is false.
+    pub reason: Option<String>,
+    /// Suggested install folder on this drive (`D:\BotAsk`, or the default root when that is here).
+    pub suggested_root: String,
+}
+
+/// Fixed drives with free space, for choosing where BotAsk stores its engine disk.
+#[cfg(target_os = "windows")]
+pub fn list_storage_drives(default_root: &Path) -> Vec<StorageDrive> {
+    use windows::Win32::Storage::FileSystem::GetLogicalDrives;
+    // SAFETY: no arguments; returns a bitmask of drive letters A–Z.
+    let mask = unsafe { GetLogicalDrives() };
+    let default_drive = drive_of(&default_root.to_string_lossy());
+    let mut drives = Vec::new();
+    for i in 0u32..26 {
+        if mask & (1 << i) == 0 {
+            continue;
+        }
+        let letter = format!("{}:", (b'A' + i as u8) as char);
+        let root = format!(r"{letter}\");
+        let (drive_type, _) = read_volume(&root);
+        if drive_type != DRIVE_FIXED {
+            continue;
+        }
+        let Some(free) = free_space(&root) else {
+            continue;
+        };
+        let suggested = if default_drive.as_deref() == Some(letter.as_str()) {
+            default_root.to_path_buf()
+        } else {
+            PathBuf::from(format!(r"{letter}\BotAsk"))
+        };
+        let hold = holds_wsl_disk(&suggested);
+        drives.push(StorageDrive {
+            letter: letter.clone(),
+            free,
+            can_hold: hold.is_ok(),
+            reason: hold.err(),
+            suggested_root: suggested.to_string_lossy().into_owned(),
+        });
+    }
+    drives
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn list_storage_drives(_default_root: &Path) -> Vec<StorageDrive> {
+    Vec::new()
+}
+
 /// The bytes free to this account on the volume that holds `folder`.
 #[cfg(target_os = "windows")]
 pub(crate) fn free_space(folder: &str) -> Option<u64> {
